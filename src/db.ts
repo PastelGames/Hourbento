@@ -3,13 +3,14 @@
 // Values live in localStorage as "planner:<key>". For keys that sync (days,
 // the default week, palettes, the calendar list) we also remember when each
 // was last changed here and whether that change still has to be uploaded.
+// Saved task filters ("filters") sync too.
 // Device-only keys (view, drag mode, calendar download caches) never sync.
 
 const PREFIX = "planner:";
 const META_KEY = "planner-sync:meta";
 
 export const isSyncedKey = (k: string) =>
-  /^(\d{4}-\d{2}-\d{2}|tpl-[0-6]|palettes|calendars|tags|task-[a-z0-9]{1,32})$/.test(k);
+  /^(\d{4}-\d{2}-\d{2}|tpl-[0-6]|palettes|calendars|tags|filters|task-[a-z0-9]{1,32})$/.test(k);
 
 export type Meta = { ts: number; dirty: boolean };
 type MetaMap = Record<string, Meta>;

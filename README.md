@@ -102,7 +102,14 @@ Where they come from:
 - **Subtasks**: tap a task and use *+ Add a subtask*. The task shows ☑ 2/4; tap
   it to open the checklist under the task, tick items and add more there. A repeat
   or a copy gets the same subtasks, unticked.
-- **Select several**: *Select* (or Ctrl/Cmd-click a task), tap tasks, then use the
+- **Filters**: *＋ New filter* in the sidebar (or *+ Filter* on any list, which starts
+  from what's on screen). Add conditions on any property: tag, due date (overdue,
+  today, this week, the next N days, before/on/after a date…), due time, priority,
+  status, text (title, description, tags, subtasks), repeats, on a time block,
+  subtasks, description, link, created, completed. Match all or any, pick a sort, and
+  save; the list previews as you build it. Saved filters sit in the sidebar (↑↓ to
+  reorder, ✎ to edit) and sync between devices. New tasks added inside a filter get
+  its tags.- **Select several**: *Select* (or Ctrl/Cmd-click a task), tap tasks, then use the
   bar at the bottom: Complete, Reopen, set a due date or priority, add or remove a
   tag, Duplicate or Delete (tap twice). Esc or *Cancel* stops selecting.- **Duplicate**: in a block's editor, it saves the block and puts a copy right
   after it (pushing later blocks along), then opens the copy. In a task's editor, it

@@ -14,6 +14,7 @@ import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
 import { usePinnedTags, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
+import { useSavedFilters } from "./filters";
 import { useReminderPrefs, useReminders } from "./notify";
 import { Reminders } from "./ReminderSheet";
 import { NEXT, THEME_ICON, THEME_LABEL, useTheme } from "./theme";
@@ -67,6 +68,7 @@ export default function App() {
 
   const tasks = useTasks();
   const pins = usePinnedTags();
+  const savedFilters = useSavedFilters();
   const [panesPref, setPanes] = usePanes();
   const canSplit = useWide(960);
   // side by side needs room; on a narrow window "both" shows the time blocks
@@ -207,7 +209,7 @@ export default function App() {
       </main>}
       {showTaskPane && (
         <aside className="card tasks-pane" aria-label="Tasks">
-          <TasksView api={tasks} pins={pins} canDrag={panes === "both"}
+          <TasksView api={tasks} pins={pins} filters={savedFilters} canDrag={panes === "both"}
             onOpenDay={(d) => { setDate(d); setView("day"); if (panes === "tasks") setPanes("plan"); }} />
         </aside>
       )}

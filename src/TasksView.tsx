@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import * as db from "./db";
-import { dateKey, fmtTime } from "./store";
+import { dateKey, fmtTime, startOfWeek } from "./store";
+import {
+  contextFor, defaultValue, describe, fieldOf, FIELDS, matches, newRule, opOf, sorter, SORTS, wantsDone,
+  type Field, type Filter, type FilterApi, type Rule, type SortBy, type ValueKind,
+} from "./filters";
 import {
   allTags, byDue, dueLabel, parseTask, scheduleIndex, taskText,
   PRIORITY_LABEL, repeatLabel, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
@@ -14,6 +18,7 @@ export type Scope = "all" | "today" | "upcoming";
 type Props = {
   api: TaskApi;
   pins: PinApi;
+  filters: FilterApi;
   onOpenDay: (d: Date) => void;
   /** Rows can be dragged onto the time blocks (side by side). */
   canDrag?: boolean;
@@ -36,7 +41,7 @@ export function DueChip({ due, time }: { due: string; time?: number }) {
 }
 
 /** The tasks view: a sidebar of views and tags, and the list. */
-export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
+export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
   const [scope, setScope] = useState<Scope>("all");
   const [filter, setFilter] = useState<string[]>([]);
   const [showDone, setShowDone] = useState(false);
@@ -74,16 +79,40 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scheduled = useMemo(() => scheduleIndex(), [api.tasks, dayEdits]);
 
-  const matching = all.filter((t) => inScope(t) && filter.every((g) => t.tags.includes(g)));
-  const open = matching.filter((t) => !t.done).sort(byDue);
+  // custom filters: the one being looked at, and the one being edited (live preview)
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Filter | null>(null);
+  const saved = filters.list.find((f) => f.id === activeId) ?? null;
+  const active = draft ?? saved;
+  const ctx = contextFor(new Date(), startOfWeek(new Date()), (id) => !!scheduled.get(id)?.length);
+  const leaveFilter = () => { setActiveId(null); setDraft(null); };
+  const openFilter = (f: Filter) => { setDraft(null); setActiveId(f.id); setFilter([]); setRailOpen(false); };
+  /** A new filter, starting from what's on screen. */
+  const startFilter = () => {
+    const rules: Rule[] = filter.map((g) => ({ ...newRule("tag"), value: g }));
+    if (scope === "today") rules.push({ ...newRule("due"), op: "by-today" });
+    if (scope === "upcoming") rules.push({ ...newRule("due"), op: "any" });
+    if (!rules.length) rules.push(newRule("tag", tags));
+    setDraft({ id: newId(), name: "", match: "all", rules, sort: "due" });
+    setActiveId(null);
+    setRailOpen(false);
+  };
+  const filterCount = (f: Filter) => all.filter((t) => (wantsDone(f) || !t.done) && matches(t, f, ctx)).length;
+
+  const matching = active
+    ? all.filter((t) => matches(t, active, ctx))
+    : all.filter((t) => inScope(t) && filter.every((g) => t.tags.includes(g)));
+  const open = matching.filter((t) => !t.done).sort(active ? sorter(active.sort) : byDue);
+  // a filter for finished tasks shows them without opening "Done"
+  const doneOpen = showDone || (!!active && wantsDone(active));
   const done = matching.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
 
-  const toggleTag = (g: string) => setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g]));
-  const pickScope = (s: Scope) => { setScope(s); setFilter([]); };
+  const toggleTag = (g: string) => { leaveFilter(); setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g])); };
+  const pickScope = (s: Scope) => { setScope(s); setFilter([]); leaveFilter(); };
 
   // Sections: by pinned tag in "All", by day in Today/Upcoming.
   const sections: { key: string; head: ReactNode; tasks: Task[] }[] = [];
-  if (scope === "all" && filter.length === 0 && pinned.length > 0) {
+  if (!active && scope === "all" && filter.length === 0 && pinned.length > 0) {
     const left = new Set(open);
     for (const g of pinned) {
       const ts = open.filter((t) => left.has(t) && t.tags.includes(g));
@@ -91,7 +120,7 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
       if (ts.length) sections.push({ key: g, head: <TagChip tag={g} />, tasks: ts });
     }
     if (left.size) sections.push({ key: "~rest", head: "Everything else", tasks: open.filter((t) => left.has(t)) });
-  } else if (scope !== "all") {
+  } else if (!active && scope !== "all") {
     for (const t of open) {
       const k = t.due! < today ? "overdue" : t.due!;
       let s = sections.find((x) => x.key === k);
@@ -120,7 +149,12 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
     );
   };
 
-  const title = SCOPES.find((s) => s.id === scope)!.label;
+  const title = active ? active.name.trim() || "New filter" : SCOPES.find((s) => s.id === scope)!.label;
+  // new tasks in a filter get its tags (and today, if it's about today), so they show up in it
+  const addTags = active ? (active.match === "all" ? active.rules.filter((r) => r.field === "tag" && r.op === "has" && r.value).map((r) => r.value!) : []) : filter;
+  const addDue = active
+    ? active.match === "all" && active.rules.some((r) => r.field === "due" && (r.op === "today" || r.op === "by-today")) ? today : undefined
+    : scope === "today" ? today : undefined;
 
   const tagItem = (g: string, isPinned: boolean) => (
     <li key={g} className={`rail-item tag${filter.includes(g) ? " on" : ""}`}>
@@ -148,8 +182,8 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
       <nav className={`rail${railOpen ? " open" : ""}`} aria-label="Task lists">
         <ul className="rail-list">
           {SCOPES.map((s) => (
-            <li key={s.id} className={`rail-item scope${scope === s.id && filter.length === 0 ? " on" : ""}`}>
-              <button type="button" className="rail-main" aria-current={scope === s.id && filter.length === 0}
+            <li key={s.id} className={`rail-item scope${!active && scope === s.id && filter.length === 0 ? " on" : ""}`}>
+              <button type="button" className="rail-main" aria-current={!active && scope === s.id && filter.length === 0}
                 onClick={() => pickScope(s.id)}>
                 <span className="rail-icon" aria-hidden>{s.icon}</span>
                 <span className="rail-label">{s.label}</span>
@@ -159,6 +193,30 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
               </button>
             </li>
           ))}
+        </ul>
+        <div className="rail-head">Filters</div>
+        <ul className="rail-list">
+          {filters.list.map((f, i) => (
+            <li key={f.id} className={`rail-item filter${activeId === f.id ? " on" : ""}`}>
+              <button type="button" className="rail-main" aria-current={activeId === f.id} title={f.rules.map(describe).join(f.match === "any" ? " or " : ", ")}
+                onClick={() => openFilter(f)}>
+                <span className="rail-icon" aria-hidden>🔎</span>
+                <span className="rail-label">{f.name}</span>
+                <span className="rail-count">{filterCount(f) || ""}</span>
+              </button>
+              <span className="rail-actions">
+                {i > 0 && <button type="button" aria-label={`Move ${f.name} up`} title="Move up" onClick={() => filters.move(f.id, -1)}>↑</button>}
+                {i < filters.list.length - 1 && <button type="button" aria-label={`Move ${f.name} down`} title="Move down" onClick={() => filters.move(f.id, 1)}>↓</button>}
+                <button type="button" aria-label={`Edit ${f.name}`} title="Edit" onClick={() => { openFilter(f); setDraft(structuredClone(f)); }}>✎</button>
+              </span>
+            </li>
+          ))}
+          <li className={`rail-item new-filter${draft && !saved ? " on" : ""}`}>
+            <button type="button" className="rail-main" onClick={startFilter}>
+              <span className="rail-icon" aria-hidden>＋</span>
+              <span className="rail-label">New filter</span>
+            </button>
+          </li>
         </ul>
         {pinned.length > 0 && (
           <>
@@ -182,13 +240,23 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
       <section className="task-main-col">
         <header className="tasks-head">
           <h2>{title}</h2>
+          {active && !draft && (
+            <span className="rule-chips">
+              {active.rules.map((r, i) => (
+                <span key={r.id} className="rule-chip">{i > 0 && active.match === "any" && <em>or </em>}{describe(r)}</span>
+              ))}
+            </span>
+          )}
           {filter.map((g) => <TagChip key={g} tag={g} on onClick={() => toggleTag(g)} />)}
           {filter.length > 0 && <button type="button" className="btn ghost small" onClick={() => setFilter([])}>Clear</button>}
           <span className="spacer" />
+          {!selecting && !draft && (saved
+            ? <button type="button" className="btn ghost small" onClick={() => setDraft(structuredClone(saved))}>Edit filter</button>
+            : <button type="button" className="btn ghost small" title="Show tasks by any property, and save it" onClick={startFilter}>+ Filter</button>)}
           {selecting ? (
             <>
               <button type="button" className="btn ghost small"
-                onClick={() => setPicked(new Set([...open, ...(showDone ? done : [])].map((t) => t.id)))}>Select all</button>
+                onClick={() => setPicked(new Set([...open, ...(doneOpen ? done : [])].map((t) => t.id)))}>Select all</button>
               <button type="button" className="btn tonal small" onClick={stopSelecting}>Cancel</button>
             </>
           ) : (
@@ -197,7 +265,15 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
           )}
         </header>
 
-        <AddTask filter={filter} defaultDue={scope === "today" ? today : undefined} onAdd={api.add} />
+        {draft ? (
+          <FilterEditor draft={draft} onChange={setDraft} tags={tags} count={open.length + (wantsDone(draft) ? done.length : 0)}
+            isNew={!filters.list.some((f) => f.id === draft.id)}
+            onSave={() => { filters.put({ ...draft, name: draft.name.trim() || "Untitled filter" }); setActiveId(draft.id); setDraft(null); }}
+            onCancel={() => setDraft(null)}
+            onDelete={() => { filters.remove(draft.id); leaveFilter(); }} />
+        ) : (
+          <AddTask key={active?.id ?? scope} filter={addTags} defaultDue={addDue} onAdd={api.add} />
+        )}
 
         <div className="task-list">
           {canDrag && open.length > 0 && <p className="hint drag-hint">Drag a task onto a block, or onto empty time to plan it.</p>}
@@ -205,21 +281,22 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
             <p className="hint empty">
               {all.length === 0
                 ? "No tasks yet. Add one above, or from inside a block. Tags like #work or #home sort them; pin a tag to give it its own section."
+                : active ? (wantsDone(active) ? "No open tasks match. Finished ones are below." : "No tasks match this filter.")
                 : scope === "today" ? "Nothing due today. ✨" : "Nothing open here."}
             </p>
           )}
           {sections.map((s) => (
             <div key={s.key} className="task-section">
               {s.head && <div className={`section-head${s.key === "overdue" ? " overdue" : ""}`}>{s.head}<span>{s.tasks.length}</span></div>}
-              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} draggable={canDrag} showDue={scope === "all" || s.key === "overdue"} />)}
+              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} draggable={canDrag} showDue={!!active || scope === "all" || s.key === "overdue"} />)}
             </div>
           ))}
           {done.length > 0 && (
             <>
-              <button type="button" className="done-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-                {showDone ? "▾" : "▸"} Done ({done.length})
+              <button type="button" className="done-toggle" aria-expanded={doneOpen} onClick={() => setShowDone(!doneOpen)}>
+                {doneOpen ? "▾" : "▸"} Done ({done.length})
               </button>
-              {showDone && done.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} />)}
+              {doneOpen && done.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} />)}
             </>
           )}
         </div>
@@ -229,6 +306,112 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
         )}
       </section>
     </div>
+  );
+}
+
+function RuleValue({ kind, value, tags, onChange }: {
+  kind?: ValueKind; value?: string; tags: string[]; onChange: (v: string) => void;
+}) {
+  switch (kind) {
+    case "tag":
+      return (
+        <>
+          <input className="field rule-value" list="filter-tags" value={value ? "#" + value : ""} placeholder="#tag" aria-label="Tag"
+            onChange={(e) => onChange(e.target.value.replace(/^#+/, "").replace(/\s+/g, "").toLowerCase())} />
+          <datalist id="filter-tags">{tags.map((g) => <option key={g} value={"#" + g} />)}</datalist>
+        </>
+      );
+    case "date":
+      return <input className="field rule-value" type="date" value={value ?? ""} aria-label="Date" onChange={(e) => onChange(e.target.value)} />;
+    case "days":
+      return (
+        <span className="rule-days">
+          <input className="field rule-value" type="number" min={1} max={999} value={value ?? ""} aria-label="Days"
+            onChange={(e) => onChange(e.target.value)} />
+          days
+        </span>
+      );
+    case "priority":
+      return (
+        <select className="field rule-value" value={value ?? "1"} aria-label="Priority" onChange={(e) => onChange(e.target.value)}>
+          {([1, 2, 3] as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+        </select>
+      );
+    case "text":
+      return <input className="field rule-value" value={value ?? ""} placeholder="words…" aria-label="Text" onChange={(e) => onChange(e.target.value)} />;
+    default:
+      return null;
+  }
+}
+
+function FilterEditor({ draft, onChange, tags, count, isNew, onSave, onCancel, onDelete }: {
+  draft: Filter; onChange: (f: Filter) => void; tags: string[]; count: number; isNew: boolean;
+  onSave: () => void; onCancel: () => void; onDelete: () => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const setRule = (id: string, patch: Partial<Rule>) =>
+    onChange({ ...draft, rules: draft.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onCancel]);
+
+  return (
+    <form className="filter-edit" noValidate onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+      <input className="field filter-name" autoFocus={isNew} value={draft.name} aria-label="Filter name"
+        placeholder="Name this filter, e.g. Work this week" onChange={(e) => onChange({ ...draft, name: e.target.value })} />
+      <div className="filter-match">
+        Show tasks that match
+        <select className="field" value={draft.match} aria-label="Match"
+          onChange={(e) => onChange({ ...draft, match: e.target.value as Filter["match"] })}>
+          <option value="all">all</option>
+          <option value="any">any</option>
+        </select>
+        of these:
+      </div>
+      <ul className="rule-list">
+        {draft.rules.map((r) => {
+          const op = opOf(r);
+          return (
+            <li key={r.id} className="rule-row">
+              <select className="field" value={r.field} aria-label="Property"
+                onChange={(e) => { const n = newRule(e.target.value as Field, tags); setRule(r.id, { field: n.field, op: n.op, value: n.value }); }}>
+                {FIELDS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+              </select>
+              <select className="field" value={op.id} aria-label="Condition"
+                onChange={(e) => {
+                  const o = fieldOf(r.field).ops.find((x) => x.id === e.target.value)!;
+                  setRule(r.id, { op: o.id, value: o.value === op.value ? r.value : defaultValue(o.value, tags) });
+                }}>
+                {fieldOf(r.field).ops.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+              <RuleValue kind={op.value} value={r.value} tags={tags} onChange={(v) => setRule(r.id, { value: v })} />
+              <button type="button" className="icon-btn small rule-remove" aria-label={`Remove “${describe(r)}”`} title="Remove"
+                onClick={() => onChange({ ...draft, rules: draft.rules.filter((x) => x.id !== r.id) })}>×</button>
+            </li>
+          );
+        })}
+        {draft.rules.length === 0 && <li className="hint">No conditions: every task matches.</li>}
+      </ul>
+      <button type="button" className="btn ghost small rule-add"
+        onClick={() => onChange({ ...draft, rules: [...draft.rules, newRule("tag", tags)] })}>+ Add condition</button>
+      <div className="filter-foot">
+        <label className="filter-sort">
+          Sort by
+          <select className="field" value={draft.sort} onChange={(e) => onChange({ ...draft, sort: e.target.value as SortBy })}>
+            {SORTS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        </label>
+        <span className="filter-count">{count} {count === 1 ? "task matches" : "tasks match"}</span>
+        <span className="spacer" />
+        {!isNew && (confirm
+          ? <button type="button" className="btn danger-solid small" onClick={onDelete}>Delete filter?</button>
+          : <button type="button" className="btn ghost small danger" onClick={() => setConfirm(true)}>Delete</button>)}
+        <button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn primary small">{isNew ? "Save filter" : "Save"}</button>
+      </div>
+    </form>
   );
 }
 
