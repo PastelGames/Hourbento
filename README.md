@@ -35,13 +35,19 @@ npm run build   # static build in dist/
   - Google: Calendar settings → your calendar → *Secret address in iCal format*
   - iCloud: share the calendar → *Public Calendar* → copy the `webcal://` link
   - Outlook: Settings → Calendar → Shared calendars → *Publish a calendar* → ICS link
-- **Default week** (📋 in the top bar): plan your usual week once (*Plan default
-  week* opens a week of plain weekdays you edit like any other), or save a week
-  you've already planned. Then, for the week on screen: **Fill empty days** adds the
-  template only to days with nothing planned; **Replace days** (tap twice) swaps the
-  plans on the template's days for the template. Days the template leaves empty are
-  never touched. Applied blocks are ordinary blocks, so editing them doesn't change
-  the template.
+- **Repeating blocks**: in a block, pick a repeat: every day, every weekday,
+  weekly, every 2 weeks, monthly on the date or on the 2nd Tuesday / last Friday, or
+  *Custom* (every N days/weeks/months, on chosen weekdays). Repeats show 🔁 and are
+  filled in about six weeks ahead (further as you browse). They're ordinary blocks:
+  push, shrink and drag them as usual. When you change or delete one, choose **Just
+  this one** or **This and later**. Ones you moved or edited by hand keep their
+  changes when the series changes later.
+- **Default week** (📋 in the top bar): your usual week, which repeats every week by
+  itself. Plan it once (*Edit default week* opens a week of plain weekdays) or save a
+  week you've already planned. Changes apply to the weeks ahead from tomorrow. It
+  starts with next week, so this week keeps what you planned (*Start this week
+  instead* to fill the rest of this week too; blocks already there aren't doubled).
+  From a block on the calendar, **Every week** changes the default week itself.
 - **Colours** (🎨 in the top bar): pick a palette (Classic, Pastel, Sunset, Ocean,
   Earth) or make your own: *Copy* a built-in one or *New palette*, then tap a colour
   to change it, add up to 12, or remove some. Blocks that use a palette colour follow
@@ -207,6 +213,8 @@ shuts it down.
   sign-in; `src/Account.tsx`: the ☁️ sheet; `supabase/`: schema and email template
 - `src/template.ts`: the default week, stored per weekday as `tpl-0`…`tpl-6`
   (tested in `src/template.test.ts`); `src/WeekTemplate.tsx` is its sheet
+- `src/series.ts`: repeating blocks, rules, filling days and edits (tested in
+  `src/series.test.ts`); `src/useSeries.ts` runs it, synced as `series`
 - `src/palette.ts`: palettes and colour resolution (tested in `src/palette.test.ts`);
   `src/Palettes.tsx` and `src/ColorPicker.tsx` are the UI
 - `src/calendar.ts`: ICS fetching and parsing, recurring events (tested in `src/calendar.test.ts`)

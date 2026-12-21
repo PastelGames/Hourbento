@@ -18,6 +18,10 @@ export type Block = {
   url?: string;
   /** Tasks attached to this block (see tasks.ts). */
   taskIds?: string[];
+  /** An occurrence of a repeating block (see series.ts). */
+  series?: string;
+  /** That occurrence was moved or edited by hand, so series changes leave it alone. */
+  edited?: boolean;
 };
 
 export type Mode = "push" | "shrink" | "free";

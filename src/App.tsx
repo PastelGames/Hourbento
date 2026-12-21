@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_BOUNDS, insertBlock, type Block, type Mode } from "./engine";
 import { Editor } from "./Editor";
 import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useView, useWide, type Panes } from "./store";
@@ -8,13 +8,17 @@ import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
 import { PaletteContext, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
-import { applyTemplate, captureWeek, tplKey } from "./template";
+import { captureWeek, tplKey } from "./template";
+import { useSeries } from "./useSeries";
+import { isWeekSeries } from "./series";
+import type { RepeatInfo } from "./Editor";
 import { WeekTemplate, weekOf } from "./WeekTemplate";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
 import { usePinnedTags, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
 import { useSavedFilters } from "./filters";
+import { unlinked } from "./series";
 import { useReminderPrefs, useReminders } from "./notify";
 import { Reminders } from "./ReminderSheet";
 import { NEXT, THEME_ICON, THEME_LABEL, useTheme } from "./theme";
@@ -63,6 +67,11 @@ export default function App() {
   const closeEvent = useCallback(() => setOpenEvent(null), []);
 
   const account = useAccount();
+  // repeating blocks only fill days once this device is up to date
+  const [syncedOnce, setSyncedOnce] = useState(false);
+  useEffect(() => { if (account.status.state === "synced") setSyncedOnce(true); }, [account.status.state]);
+  const canFill = account.ready && (!account.email || syncedOnce);
+  const series = useSeries(store.setDays, canFill && !editingTpl, dateKey(addDays(first, count - 1)));
   const [showAccount, setShowAccount] = useState(false);
   const closeAccount = useCallback(() => setShowAccount(false), []);
 
@@ -90,6 +99,21 @@ export default function App() {
   const taskList = useMemo(() => Object.values(tasks.tasks), [tasks.tasks]);
   const upcomingReminders = useReminders(remindPrefs, taskList, flatSoon);
 
+  /** How the open block repeats, for the editor. */
+  const repeatInfo = (sid?: string): RepeatInfo => {
+    if (!sid) return { kind: "none" };
+    if (isWeekSeries(sid) && findTpl(sid)) return { kind: "week" };
+    const s = series.state?.list.find((x) => x.id === sid);
+    return s ? { kind: "series", rule: s.rule, from: s.from } : { kind: "none" };
+  };
+  const findTpl = (sid: string) => {
+    for (let d = 0; d < 7; d++) {
+      const block = store.get(tplKey(d)).find((b) => `w${b.id}` === sid);
+      if (block) return { key: tplKey(d), block };
+    }
+    return null;
+  };
+
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
 
@@ -100,7 +124,7 @@ export default function App() {
     const len = b.end - b.start;
     // after it if it fits before midnight, otherwise just before it
     const start = b.end + len <= 24 * 60 ? b.end : Math.max(0, b.start - len);
-    const copy: Block = { ...b, id: newId(), start, end: start + len };
+    const copy: Block = { ...unlinked(b), id: newId(), start, end: start + len };
     const day = days.find((d) => d.key === open.key);
     const others = store.get(open.key).map((x) => (x.id === b.id ? b : x));
     store.setDays({ [open.key]: insertBlock(others, copy, "push", DEFAULT_BOUNDS, day ? timedFor(day) : []) });
@@ -120,7 +144,6 @@ export default function App() {
 
   // the week the template sheet applies to: the one on screen (or around the selected day)
   const tplDates = weekOf(startOfWeek(date));
-  const tplWeek = weekTitle(tplDates[0], tplDates[6]).sub;
 
   const openTasks = Object.values(tasks.tasks).filter((t) => !t.done);
   const dueToday = openTasks.filter((t) => t.due && t.due <= todayKey).length;
@@ -219,8 +242,31 @@ export default function App() {
 
       {open && openBlock && (
         <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate}
-          onSave={(b) => { store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === b.id ? b : x)) }); close(); }}
-          onDelete={() => { store.setDays({ [open.key]: store.get(open.key).filter((x) => x.id !== open.id) }); close(); }} />
+          dayKey={editingTpl ? undefined : open.key} repeat={editingTpl ? undefined : repeatInfo(openBlock.series)}
+          onSave={(b, scope) => {
+            const put = (nb: typeof b) => store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === nb.id ? nb : x)) });
+            if (!scope || scope.kind === "one") put(b);
+            else if (scope.kind === "make") series.repeat(b, open.key, scope.rule);
+            else if (scope.kind === "later") series.changeFrom(b.series!, open.key, b, scope.rule);
+            else {
+              // change the default week's block too (its future, untouched weeks follow)
+              const t = findTpl(b.series!);
+              if (t) store.setDays({ [t.key]: store.get(t.key).map((x) => (x.id === t.block.id ? { ...x, title: b.title, color: b.color, start: b.start, end: b.end, notes: b.notes, url: b.url } : x)) });
+              put(b);
+            }
+            close();
+          }}
+          onDelete={(scope) => {
+            if (scope === "later" && openBlock.series) series.deleteFrom(openBlock.series, open.key, open.id);
+            else {
+              if (scope === "week" && openBlock.series) {
+                const t = findTpl(openBlock.series);
+                if (t) store.setDays({ [t.key]: store.get(t.key).filter((x) => x.id !== t.block.id) });
+              }
+              store.setDays({ [open.key]: store.get(open.key).filter((x) => x.id !== open.id) });
+            }
+            close();
+          }} />
       )}
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
@@ -228,14 +274,11 @@ export default function App() {
       {showRemind && <Reminders prefs={remindPrefs} onChange={setRemindPrefs} upcoming={upcomingReminders} onClose={closeRemind} />}
       {showAccount && <Account account={account} onClose={closeAccount} />}
       {showTpl && (
-        <WeekTemplate get={store.get} dates={tplDates} weekLabel={tplWeek} onClose={closeTpl}
+        <WeekTemplate get={store.get} dates={tplDates} onClose={closeTpl}
+          repeatsFrom={series.state?.weekFrom} waiting={!canFill}
           onEdit={() => { setShowTpl(false); setEditingTpl(true); }}
           onSaveWeek={() => store.setDays(captureWeek(tplDates, store.get))}
-          onApply={(how) => {
-            const u = applyTemplate(tplDates, store.get, how);
-            store.setDays(u);
-            return Object.keys(u).length;
-          }} />
+          onStartNow={series.startWeekNow} />
       )}
     </div>
     </PaletteContext.Provider>

@@ -4,6 +4,7 @@
 
 import type { Block } from "./engine";
 import { dateKey, newId, type DayUpdates } from "./store";
+import { unlinked } from "./series";
 
 export const tplKey = (weekday: number) => `tpl-${weekday}`;
 export const isTplKey = (key: string) => key.startsWith("tpl-");
@@ -32,7 +33,7 @@ export function applyTemplate(dates: Date[], get: Get, how: "fill" | "replace"):
 /** The template made from what's planned on these dates (replaces the whole template). */
 export function captureWeek(dates: Date[], get: Get): DayUpdates {
   const out: DayUpdates = {};
-  for (const d of dates) out[tplKey(d.getDay())] = get(dateKey(d)).map(({ taskIds: _t, ...b }) => ({ ...b, id: newId() }));
+  for (const d of dates) out[tplKey(d.getDay())] = get(dateKey(d)).map(({ taskIds: _t, ...b }) => ({ ...unlinked(b), id: newId() }));
   return out;
 }
 

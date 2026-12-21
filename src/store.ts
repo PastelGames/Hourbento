@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import type { Block, Mode } from "./engine";
+import { markEdited } from "./series";
 
 export const dateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -26,7 +27,9 @@ export function useBlockStore() {
   const [cache, setCache] = useState<DayUpdates>({});
   const get = useCallback((key: string) => cache[key] ?? load(key), [cache]);
   /** Write one or more days at once (a block moved between days touches two). */
-  const setDays = useCallback((updates: DayUpdates) => {
+  const setDays = useCallback((raw: DayUpdates) => {
+    // a repeating block moved or edited here keeps that change when its series changes
+    const updates = markEdited(raw, load);
     for (const [k, v] of Object.entries(updates)) db.write(k, v);
     setCache((c) => ({ ...c, ...updates }));
   }, []);

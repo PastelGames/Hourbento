@@ -516,7 +516,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                     onPointerDown={(e) => begin(e, "move", i, b.id)}>
                     <div className="handle top" onPointerDown={(e) => begin(e, "resize-start", i, b.id)} />
                     <div className="block-body">
-                      <span className="block-title">{b.title || "Untitled"}</span>
+                      <span className="block-title">{b.series && <span className="block-repeat" aria-label="Repeats" title="Repeats">🔁 </span>}{b.title || "Untitled"}</span>
                       <span className="block-time">
                         {fmtTime(b.start)} – {fmtTime(b.end)}
                         {bt.length > 0 && <span className="block-count"> · {doneCount}/{bt.length}</span>}

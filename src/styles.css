@@ -910,3 +910,23 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .section-filter { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .section-filter:hover { text-decoration: underline; }
 .pin-btn:not(.on) { filter: grayscale(1); }
+
+/* repeating blocks */
+.repeat-pick { display: flex; flex-direction: column; gap: 8px; }
+.repeat-row { display: flex; align-items: center; gap: 8px; }
+.repeat-row select.field { flex: 1; height: 38px; }
+.repeat-custom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; color: var(--muted); padding-left: 28px; }
+.repeat-custom input.field { width: 64px; height: 34px; padding: 0 8px; }
+.repeat-custom select.field { width: auto; height: 34px; }
+.repeat-days { display: inline-flex; gap: 3px; }
+.repeat-days button {
+  width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface);
+  font-size: 12px; font-weight: 700; color: var(--muted); padding: 0;
+}
+.repeat-days button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.repeat-scope { align-self: flex-start; }
+.repeat-scope button:disabled { opacity: 0.4; cursor: default; }
+.repeat-note { margin: 0; }
+.delete-ask { flex-wrap: wrap; }
+.delete-ask-label { font-weight: 700; font-size: 14px; }
+.block-repeat { font-size: 0.85em; opacity: 0.85; }
