@@ -34,9 +34,47 @@ Data is saved per day in the browser's localStorage.
 - `src/Editor.tsx`: edit sheet
 - `src/store.ts`: persistence helpers
 
-## Shipping to app stores
+## Native apps (Tauri 2)
 
-The app is a plain web build (`base: "./"`), so it can be wrapped as is.
-The plan is [Tauri 2](https://v2.tauri.app/), which builds Windows, macOS,
-iOS and Android apps from one web frontend. Electron would cover desktop
-only.
+`src-tauri/` wraps the web build with [Tauri 2](https://v2.tauri.app/),
+which builds Windows, macOS, iOS and Android apps from the same frontend.
+Bundle id: `games.pastelpink.dayplanner` (in `src-tauri/tauri.conf.json`).
+Icons are generated from `app-icon.svg`: after editing it, run `npx tauri icon app-icon.svg`.
+
+### Prerequisites
+
+- **All platforms**: [Rust](https://rustup.rs) and Node.
+- **Windows**: Visual Studio Build Tools with "Desktop development with C++",
+  plus WebView2 (preinstalled on Windows 11).
+- **macOS**: Xcode command line tools (`xcode-select --install`).
+- **iOS**: macOS with full Xcode; an Apple Developer account to ship.
+- **Android**: Android Studio with the SDK, NDK, and `JAVA_HOME` / `ANDROID_HOME` / `NDK_HOME` set.
+
+### Desktop
+
+```
+npm run app          # dev window with hot reload
+npm run app:build    # installers in src-tauri/target/release/bundle/
+```
+
+Windows gives an `.msi` and a setup `.exe`; macOS gives a `.app` and a `.dmg`.
+Mac builds must be made on a Mac (or in CI).
+
+### Mobile
+
+```
+npx tauri android init     # once
+npx tauri android dev      # emulator or USB device
+npx tauri android build    # .aab for Google Play
+
+npx tauri ios init         # once, on a Mac
+npx tauri ios dev
+npx tauri ios build        # for App Store Connect
+```
+
+### Store submission notes
+
+- **Mac App Store / iOS**: needs signing with your Apple Developer certificates;
+  see Tauri's "App Store" distribution guide.
+- **Microsoft Store**: the `.msi` / `.exe` can be submitted, ideally code-signed.
+- **Google Play**: upload the `.aab` from `tauri android build`, signed with your upload key.

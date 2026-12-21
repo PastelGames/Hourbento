@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd3e2"/>
+      <stop offset="1" stop-color="#f7a8c4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <!-- planner card -->
+  <rect x="212" y="200" width="600" height="640" rx="96" fill="#fff8fb"/>
+  <!-- time blocks -->
+  <rect x="292" y="290" width="440" height="120" rx="44" fill="#ffd9c2"/>
+  <rect x="292" y="290" width="22" height="120" rx="11" fill="#f9a26c"/>
+  <rect x="292" y="440" width="440" height="170" rx="44" fill="#d3e6ff"/>
+  <rect x="292" y="440" width="22" height="170" rx="11" fill="#6aa6f2"/>
+  <rect x="292" y="640" width="440" height="110" rx="44" fill="#ccf1dd"/>
+  <rect x="292" y="640" width="22" height="110" rx="11" fill="#5fcf95"/>
+  <!-- flower -->
+  <g transform="translate(760 250)">
+    <g fill="#ff7fab">
+      <circle cx="0" cy="-62" r="52"/>
+      <circle cx="59" cy="-19" r="52"/>
+      <circle cx="36" cy="50" r="52"/>
+      <circle cx="-36" cy="50" r="52"/>
+      <circle cx="-59" cy="-19" r="52"/>
+    </g>
+    <circle r="36" fill="#ffe27a"/>
+  </g>
+</svg>
