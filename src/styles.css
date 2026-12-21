@@ -14,8 +14,8 @@
 
   --block-radius: 6px;
 
-  font-family: "Google Sans", "Product Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system,
-    "SF Pro Rounded", Roboto, sans-serif;
+  /* Nunito: rounded terminals, bundled locally (see main.tsx). */
+  font-family: "Nunito Variable", "Nunito", "SF Pro Rounded", ui-rounded, system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -407,6 +407,31 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn.ghost { background: transparent; color: var(--accent); }
 .btn.ghost:hover { background: var(--surface-2); }
 .btn.danger { color: #c4314b; }
+.btn.tonal { background: var(--accent-soft); color: var(--accent); }
+
+/* ---------- default week ---------- */
+.day-label.weekday-only { padding: 8px 10px; }
+.day-label.weekday-only:hover { background: transparent; }
+.day-label.weekday-only .dow { font-size: 13px; font-weight: 700; color: var(--text); }
+.tpl-mode .card { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.tpl-mode .date-sub { color: var(--accent); }
+
+.tpl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 38vh; overflow-y: auto; }
+.tpl-list li { display: flex; gap: 10px; align-items: baseline; }
+.tpl-dow { flex: none; width: 38px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+.tpl-items { display: flex; flex-wrap: wrap; gap: 4px; }
+.tpl-none { font-size: 13px; color: var(--muted); }
+.tpl-pill {
+  font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: var(--block-radius);
+  background: var(--c-solid); color: var(--c-ink);
+}
+.tpl-pill small { font-weight: 500; opacity: 0.85; }
+.tpl-actions { flex-wrap: wrap; gap: 8px; }
+.tpl-apply { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
+.tpl-apply-label { font-size: 13px; color: var(--muted); }
+.tpl-apply-label strong { color: var(--text); font-weight: 600; }
+.tpl-apply .row { flex-wrap: wrap; gap: 8px; }
+.tpl-done { margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.94); } }

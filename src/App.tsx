@@ -8,6 +8,8 @@ import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
 import { PaletteContext, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
+import { applyTemplate, captureWeek, tplKey } from "./template";
+import { WeekTemplate, weekOf } from "./WeekTemplate";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -18,12 +20,16 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 export default function App() {
   const [date, setDate] = useState(() => new Date());
   const [view, setView] = useView();
-  const week = view === "week";
+  // Editing the default week: the week view, showing the template days.
+  const [editingTpl, setEditingTpl] = useState(false);
+  const [showTpl, setShowTpl] = useState(false);
+  const closeTpl = useCallback(() => setShowTpl(false), []);
+  const week = view === "week" || editingTpl;
   const [mode, setMode] = useMode();
   const store = useBlockStore();
 
   const todayKey = dateKey(new Date());
-  const first = week ? startOfWeek(date) : date;
+  const first = editingTpl ? startOfWeek(new Date()) : week ? startOfWeek(date) : date;
   const count = week ? 7 : 1;
 
   const cals = useCalendars();
@@ -32,11 +38,11 @@ export default function App() {
     () =>
       Array.from({ length: count }, (_, i) => {
         const d = addDays(first, i);
-        const key = dateKey(d);
-        return { date: d, key, blocks: store.get(key), events: events[i] };
+        const key = editingTpl ? tplKey(d.getDay()) : dateKey(d);
+        return { date: d, key, blocks: store.get(key), events: editingTpl ? [] : events[i] };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dateKey(first), count, store.get, events],
+    [dateKey(first), count, store.get, events, editingTpl],
   );
 
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
@@ -58,7 +64,7 @@ export default function App() {
   const addNow = () => {
     // into today if it's on screen, otherwise the selected day
     const target = inView ? new Date() : date;
-    const key = dateKey(target);
+    const key = editingTpl ? tplKey(date.getDay()) : dateKey(target);
     const now = new Date();
     const start = key === todayKey ? Math.min(23 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15) : 9 * 60;
     const b: Block = { id: newId(), title: "", start, end: Math.min(24 * 60, start + 60), color: "0" };
@@ -66,14 +72,20 @@ export default function App() {
     setOpen({ key, id: b.id });
   };
 
-  const title = week
+  // the week the template sheet applies to: the one on screen (or around the selected day)
+  const tplDates = weekOf(startOfWeek(date));
+  const tplWeek = weekTitle(tplDates[0], tplDates[6]).sub;
+
+  const title = editingTpl
+    ? { main: "Default week", sub: "Your usual week, ready to drop into any week" }
+    : week
     ? weekTitle(first, addDays(first, 6))
     : { main: date.toLocaleDateString(undefined, { weekday: "long" }),
         sub: date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) };
 
   return (
     <PaletteContext.Provider value={palettes.active}>
-    <div className={`app${week ? " wide" : ""}`}>
+    <div className={`app${week ? " wide" : ""}${editingTpl ? " tpl-mode" : ""}`}>
       <header className="bar">
         <div className="brand">
           <span className="logo">🌸</span>
@@ -83,20 +95,25 @@ export default function App() {
           </div>
         </div>
         <nav className="day-nav">
+          {editingTpl ? (
+            <button className="chip on" onClick={() => { setEditingTpl(false); setShowTpl(true); }}>Done editing</button>
+          ) : (<>
           <button className="icon-btn" aria-label={week ? "Previous week" : "Previous day"} onClick={() => go(-1)}>‹</button>
           <button className={`chip${inView ? " on" : ""}`} onClick={() => setDate(new Date())}>Today</button>
           <button className="icon-btn" aria-label={week ? "Next week" : "Next day"} onClick={() => go(1)}>›</button>
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
+          <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
+          </>)}
         </nav>
-        <div className="seg view-seg" role="radiogroup" aria-label="View">
+        {!editingTpl && <div className="seg view-seg" role="radiogroup" aria-label="View">
           {(["day", "week"] as const).map((v) => (
             <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""}
               onClick={() => setView(v)}>
               {v === "day" ? "Day" : "Week"}
             </button>
           ))}
-        </div>
+        </div>}
         <div className="seg mode-seg" role="radiogroup" aria-label="Drag mode">
           {MODES.map((m) => (
             <button key={m.id} role="radio" aria-checked={mode === m.id} title={m.hint}
@@ -112,7 +129,7 @@ export default function App() {
           onChange={store.setDays}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
-          onPickDay={(d) => { setDate(d); setView("day"); }} />
+          onPickDay={editingTpl ? undefined : (d) => { setDate(d); setView("day"); }} />
       </main>
 
       <button className="fab" aria-label="Add block" onClick={addNow}>+</button>
@@ -125,6 +142,16 @@ export default function App() {
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
       {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
+      {showTpl && (
+        <WeekTemplate get={store.get} dates={tplDates} weekLabel={tplWeek} onClose={closeTpl}
+          onEdit={() => { setShowTpl(false); setEditingTpl(true); }}
+          onSaveWeek={() => store.setDays(captureWeek(tplDates, store.get))}
+          onApply={(how) => {
+            const u = applyTemplate(tplDates, store.get, how);
+            store.setDays(u);
+            return Object.keys(u).length;
+          }} />
+      )}
     </div>
     </PaletteContext.Provider>
   );

@@ -337,13 +337,18 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
               const isToday = day.key === todayKey;
               return (
                 <div key={day.key} className="col-head">
-                  {week && (
-                    <button className={`day-label${isToday ? " today" : ""}`} onClick={() => onPickDay?.(day.date)}
+                  {week && (onPickDay ? (
+                    <button className={`day-label${isToday ? " today" : ""}`} onClick={() => onPickDay(day.date)}
                       title="Open this day">
                       <span className="dow">{day.date.toLocaleDateString(undefined, { weekday: "short" })}</span>
                       <span className="dom">{day.date.getDate()}</span>
                     </button>
-                  )}
+                  ) : (
+                    // template week: weekday names only
+                    <div className="day-label weekday-only">
+                      <span className="dow">{day.date.toLocaleDateString(undefined, { weekday: "short" })}</span>
+                    </div>
+                  ))}
                   <div className="allday-items">
                     {day.events.filter((e) => e.allDay).map((e) => (
                       <button key={e.id} className="allday-chip" style={colorVars(e.color, palette)}
