@@ -66,6 +66,41 @@ group("conditions", () => {
   });
 });
 
+group("repeats", () => {
+  const rt = (every: number, unit: "day" | "weekday" | "week" | "month" | "year", from?: "done") => t({ repeat: { every, unit, ...(from ? { from } : {}) } });
+  it("at all, or never", () => {
+    expect(test(rt(1, "day"), r("repeat", "yes"), c)).toBe(true);
+    expect(test(t(), r("repeat", "yes"), c)).toBe(false);
+    expect(test(t(), r("repeat", "no"), c)).toBe(true);
+  });
+  it("by unit and exact interval", () => {
+    expect(test(rt(2, "week"), r("repeat", "unit", "week"), c)).toBe(true);
+    expect(test(rt(1, "weekday"), r("repeat", "unit", "day"), c)).toBe(false);
+    expect(test(rt(2, "week"), r("repeat", "exactly", "2-week"), c)).toBe(true);
+    expect(test(rt(1, "week"), r("repeat", "exactly", "2-week"), c)).toBe(false);
+    expect(test(t(), r("repeat", "unit", "week"), c)).toBe(false);
+  });
+  it("how often", () => {
+    expect(test(rt(1, "week"), r("repeat", "often", "7"), c)).toBe(true);
+    expect(test(rt(2, "week"), r("repeat", "often", "7"), c)).toBe(false);
+    expect(test(rt(1, "month"), r("repeat", "rarely", "7"), c)).toBe(true);
+    expect(test(rt(1, "weekday"), r("repeat", "often", "1"), c)).toBe(false); // weekdays skip weekends
+    expect(test(rt(1, "weekday"), r("repeat", "often", "2"), c)).toBe(true);
+  });
+  it("on a schedule or after done", () => {
+    expect(test(rt(3, "day"), r("repeat", "due"), c)).toBe(true);
+    expect(test(rt(3, "day", "done"), r("repeat", "done"), c)).toBe(true);
+    expect(test(rt(3, "day", "done"), r("repeat", "due"), c)).toBe(false);
+  });
+  it("describes", () => {
+    expect(describe(r("repeat", "unit", "month"))).toBe("repeats by the month");
+    expect(describe(r("repeat", "exactly", "2-week"))).toBe("repeats exactly every 2 weeks");
+    expect(describe(r("repeat", "often", "7"))).toBe("repeats at least every 7 days");
+    expect(describe(r("repeat", "done"))).toBe("repeats after it's done");
+    expect(describe(r("repeat", "no"))).toBe("doesn't repeat");
+  });
+});
+
 group("filters", () => {
   const rules = [r("tag", "has", "work"), r("priority", "is", "1")];
   it("all or any", () => {

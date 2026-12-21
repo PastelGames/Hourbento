@@ -4,14 +4,23 @@
 import { useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import { addDays, dateKey, newId } from "./store";
-import { byDue, PRIORITY_LABEL, type Priority, type Task } from "./tasks";
+import { byDue, PRIORITY_LABEL, UNIT_WORD, type Priority, type RepeatUnit, type Task } from "./tasks";
 
 export type Field =
   | "tag" | "due" | "time" | "priority" | "status" | "text" | "repeat"
   | "planned" | "subtasks" | "notes" | "link" | "created" | "completed";
 
 /** What a condition's value is, so the builder shows the right input. */
-export type ValueKind = "tag" | "date" | "days" | "text" | "priority";
+export type ValueKind = "tag" | "date" | "days" | "text" | "priority" | "unit" | "interval";
+
+export const UNITS: RepeatUnit[] = ["day", "weekday", "week", "month", "year"];
+/** Roughly how many days apart repeats are, to compare "how often". */
+const UNIT_DAYS: Record<RepeatUnit, number> = { day: 1, weekday: 1.4, week: 7, month: 30.44, year: 365.25 };
+/** An interval value: "2-week". */
+export const parseInterval = (v?: string) => {
+  const [n, u] = (v ?? "").split("-");
+  return { every: Math.max(1, Number(n) || 1), unit: (UNITS.includes(u as RepeatUnit) ? u : "week") as RepeatUnit };
+};
 
 export type Rule = { id: string; field: Field; op: string; value?: string };
 export type SortBy = "due" | "priority" | "created" | "title";
@@ -39,7 +48,12 @@ export const FIELDS: { id: Field; label: string; ops: Op[] }[] = [
   ] },
   { id: "status", label: "Status", ops: [{ id: "open", label: "is open" }, { id: "done", label: "is done" }] },
   { id: "text", label: "Text", ops: [{ id: "has", label: "contains", value: "text" }, { id: "not", label: "doesn't contain", value: "text" }] },
-  { id: "repeat", label: "Repeats", ops: [{ id: "yes", label: "yes" }, { id: "no", label: "no" }] },
+  { id: "repeat", label: "Repeats", ops: [
+    { id: "yes", label: "at all" }, { id: "no", label: "never" },
+    { id: "unit", label: "by the…", value: "unit" }, { id: "exactly", label: "exactly every…", value: "interval" },
+    { id: "often", label: "at least every…", value: "days" }, { id: "rarely", label: "less often than every…", value: "days" },
+    { id: "due", label: "on a schedule" }, { id: "done", label: "after it's done" },
+  ] },
   { id: "planned", label: "On a time block", ops: [{ id: "yes", label: "yes" }, { id: "no", label: "no" }] },
   { id: "subtasks", label: "Subtasks", ops: [
     { id: "open", label: "some left to do" }, { id: "any", label: "has some" }, { id: "none", label: "has none" },
@@ -71,6 +85,8 @@ export function defaultValue(kind: ValueKind | undefined, tags: string[] = []): 
     case "date": return dateKey(new Date());
     case "days": return "7";
     case "priority": return "1";
+    case "unit": return "week";
+    case "interval": return "1-week";
     case "text": return "";
     default: return undefined;
   }
@@ -136,7 +152,21 @@ export function test(t: Task, r: Rule, c: MatchContext): boolean {
       const has = hay.includes(v.trim().toLowerCase());
       return r.op === "not" ? !has : has;
     }
-    case "repeat": return !!t.repeat === (r.op === "yes");
+    case "repeat": {
+      const rp = t.repeat;
+      if (r.op === "no") return !rp;
+      if (!rp) return false;
+      const days = Math.max(1, rp.every) * UNIT_DAYS[rp.unit];
+      switch (r.op) {
+        case "unit": return !v || rp.unit === v;
+        case "exactly": { const want = parseInterval(v); return rp.unit === want.unit && Math.max(1, rp.every) === want.every; }
+        case "often": return !v || days <= num(v);
+        case "rarely": return !v || days > num(v);
+        case "due": return rp.from !== "done";
+        case "done": return rp.from === "done";
+      }
+      return true;
+    }
     case "planned": return c.planned(t.id) === (r.op === "yes");
     case "subtasks": {
       const s = t.subtasks ?? [];
@@ -177,7 +207,10 @@ export function describe(r: Rule): string {
   const val = op.value === "tag" ? `#${v}` : op.value === "priority" ? PRIORITY_LABEL[Number(v) as Priority] ?? v
     : op.value === "days" ? `${num(v)} ${num(v) === 1 ? "day" : "days"}`
     : op.value === "text" ? `“${v}”`
+    : op.value === "unit" ? UNIT_WORD[v as RepeatUnit]?.[0] ?? v
+    : op.value === "interval" ? (() => { const i = parseInterval(v); return `${i.every} ${UNIT_WORD[i.unit][i.every === 1 ? 0 : 1]}`; })()
     : op.value === "date" ? new Date(`${v}T00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  if (r.field === "repeat" && (r.op === "yes" || r.op === "no")) return r.op === "yes" ? "repeats" : "doesn't repeat";
   if (r.field === "tag") return r.op === "has" ? val : r.op === "not" ? `not ${val}` : r.op === "none" ? "no tags" : "any tag";
   const label = op.label.replace("…", "").replace(" ago", "");
   const tail = r.op === "older" ? `${val} ago` : val;

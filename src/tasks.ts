@@ -343,7 +343,7 @@ export function nextDue(due: string, r: Repeat, today: string): string {
   return dateKey(d);
 }
 
-const UNIT_WORD: Record<RepeatUnit, [string, string]> = {
+export const UNIT_WORD: Record<RepeatUnit, [string, string]> = {
   day: ["day", "days"], weekday: ["weekday", "weekdays"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"],
 };
 

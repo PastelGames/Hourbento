@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode }
 import * as db from "./db";
 import { dateKey, fmtTime, startOfWeek } from "./store";
 import {
-  contextFor, defaultValue, describe, fieldOf, FIELDS, matches, newRule, opOf, sorter, SORTS, wantsDone,
+  contextFor, defaultValue, describe, fieldOf, FIELDS, matches, newRule, opOf, parseInterval, sorter, SORTS, UNITS, wantsDone,
   type Field, type Filter, type FilterApi, type Rule, type SortBy, type ValueKind,
 } from "./filters";
 import {
   allTags, byDue, dueLabel, parseTask, scheduleIndex, taskText,
-  PRIORITY_LABEL, repeatLabel, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
+  PRIORITY_LABEL, repeatLabel, UNIT_WORD, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
 import { normalizeUrl, openUrl } from "./platform";
@@ -337,6 +337,25 @@ function RuleValue({ kind, value, tags, onChange }: {
           {([1, 2, 3] as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
         </select>
       );
+    case "unit":
+      return (
+        <select className="field rule-value" value={value ?? "week"} aria-label="Repeat unit" onChange={(e) => onChange(e.target.value)}>
+          {UNITS.map((u) => <option key={u} value={u}>{UNIT_WORD[u][0]}</option>)}
+        </select>
+      );
+    case "interval": {
+      const iv = parseInterval(value);
+      return (
+        <span className="rule-days">
+          <input className="field rule-value" type="number" min={1} max={99} value={iv.every} aria-label="Repeat every"
+            onChange={(e) => onChange(`${Math.max(1, Number(e.target.value) || 1)}-${iv.unit}`)} />
+          <select className="field rule-value" value={iv.unit} aria-label="Repeat unit"
+            onChange={(e) => onChange(`${iv.every}-${e.target.value}`)}>
+            {UNITS.map((u) => <option key={u} value={u}>{UNIT_WORD[u][iv.every === 1 ? 0 : 1]}</option>)}
+          </select>
+        </span>
+      );
+    }
     case "text":
       return <input className="field rule-value" value={value ?? ""} placeholder="words…" aria-label="Text" onChange={(e) => onChange(e.target.value)} />;
     default:
