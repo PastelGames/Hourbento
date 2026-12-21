@@ -24,7 +24,24 @@ export const parseInterval = (v?: string) => {
 
 export type Rule = { id: string; field: Field; op: string; value?: string };
 export type SortBy = "due" | "priority" | "created" | "title";
-export type Filter = { id: string; name: string; match: "all" | "any"; rules: Rule[]; sort: SortBy };
+export type Filter = {
+  id: string; name: string; match: "all" | "any"; rules: Rule[]; sort: SortBy;
+  /** Shown with the pinned tags, and as its own section in All tasks. */
+  pinned?: boolean;
+};
+
+/** Move a filter up or down among the ones in the same group (pinned or not). */
+export function moveWithin(list: Filter[], id: string, by: -1 | 1): Filter[] {
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) return list;
+  const group = !!list[i].pinned;
+  let j = i + by;
+  while (j >= 0 && j < list.length && !!list[j].pinned !== group) j += by;
+  if (j < 0 || j >= list.length) return list;
+  const out = [...list];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
 
 type Op = { id: string; label: string; value?: ValueKind };
 
@@ -235,13 +252,12 @@ export function useSavedFilters() {
       save(all.some((x) => x.id === f.id) ? all.map((x) => (x.id === f.id ? f : x)) : [...all, f]);
     }, [save]),
     remove: useCallback((id: string) => save(cur().filter((x) => x.id !== id)), [save]),
-    move: useCallback((id: string, by: -1 | 1) => {
-      const all = [...cur()];
-      const i = all.findIndex((x) => x.id === id), j = i + by;
-      if (i < 0 || j < 0 || j >= all.length) return;
-      [all[i], all[j]] = [all[j], all[i]];
-      save(all);
-    }, [save]),
+    move: useCallback((id: string, by: -1 | 1) => save(moveWithin(cur(), id, by)), [save]),
+    togglePin: useCallback((id: string) => save(cur().map((x) => {
+      if (x.id !== id) return x;
+      const { pinned, ...rest } = x;
+      return pinned ? rest : { ...rest, pinned: true };
+    })), [save]),
   };
 }
 export type FilterApi = ReturnType<typeof useSavedFilters>;

@@ -110,7 +110,8 @@ Where they come from:
   on a schedule or after it's done), on a time block,
   subtasks, description, link, created, completed. Match all or any, pick a sort, and
   save; the list previews as you build it. Saved filters sit in the sidebar (↑↓ to
-  reorder, ✎ to edit) and sync between devices. New tasks added inside a filter get
+  reorder, ✎ to edit) and sync between devices. 📌 a filter to put it with your
+  pinned tags and give it its own section at the top of All tasks. New tasks added inside a filter get
   its tags.- **Select several**: *Select* (or Ctrl/Cmd-click a task), tap tasks, then use the
   bar at the bottom: Complete, Reopen, set a due date or priority, add or remove a
   tag, Duplicate or Delete (tap twice). Esc or *Cancel* stops selecting.- **Duplicate**: in a block's editor, it saves the block and puts a copy right

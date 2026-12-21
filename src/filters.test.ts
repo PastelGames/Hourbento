@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from "vitest";
-import { describe, matches, newRule, sorter, test, wantsDone, type MatchContext, type Rule } from "./filters";
+import { describe, matches, moveWithin, newRule, sorter, test, wantsDone, type Filter, type MatchContext, type Rule } from "./filters";
 import type { Task } from "./tasks";
 
 const DAY = 86_400_000;
@@ -136,4 +136,13 @@ group("filters", () => {
     expect(newRule("due").op).toBe("overdue");
     expect(newRule("priority").value).toBe("1");
   });
+});
+
+it("moves a filter among the ones pinned (or not) like it", () => {
+  const f = (id: string, pinned?: boolean): Filter => ({ id, name: id, match: "all", rules: [], sort: "due", ...(pinned ? { pinned } : {}) });
+  const list = [f("a", true), f("b"), f("c", true), f("d")];
+  expect(moveWithin(list, "c", -1).map((x) => x.id)).toEqual(["c", "b", "a", "d"]);
+  expect(moveWithin(list, "b", 1).map((x) => x.id)).toEqual(["a", "d", "c", "b"]);
+  expect(moveWithin(list, "a", -1)).toBe(list);
+  expect(moveWithin(list, "d", 1)).toBe(list);
 });

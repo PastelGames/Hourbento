@@ -97,6 +97,8 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
     setActiveId(null);
     setRailOpen(false);
   };
+  const pinnedFilters = filters.list.filter((f) => f.pinned);
+  const otherFilters = filters.list.filter((f) => !f.pinned);
   const filterCount = (f: Filter) => all.filter((t) => (wantsDone(f) || !t.done) && matches(t, f, ctx)).length;
 
   const matching = active
@@ -110,10 +112,18 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
   const toggleTag = (g: string) => { leaveFilter(); setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g])); };
   const pickScope = (s: Scope) => { setScope(s); setFilter([]); leaveFilter(); };
 
-  // Sections: by pinned tag in "All", by day in Today/Upcoming.
+  // Sections: by pinned filter and tag in "All" (a task goes in the first that fits), by day in Today/Upcoming.
   const sections: { key: string; head: ReactNode; tasks: Task[] }[] = [];
-  if (!active && scope === "all" && filter.length === 0 && pinned.length > 0) {
+  if (!active && scope === "all" && filter.length === 0 && (pinned.length > 0 || pinnedFilters.length > 0)) {
     const left = new Set(open);
+    for (const f of pinnedFilters) {
+      const ts = open.filter((t) => left.has(t) && matches(t, f, ctx));
+      ts.forEach((t) => left.delete(t));
+      if (ts.length) sections.push({
+        key: "f:" + f.id, tasks: ts,
+        head: <button type="button" className="section-filter" title="Open this filter" onClick={() => openFilter(f)}>🔎 {f.name}</button>,
+      });
+    }
     for (const g of pinned) {
       const ts = open.filter((t) => left.has(t) && t.tags.includes(g));
       ts.forEach((t) => left.delete(t));
@@ -177,6 +187,26 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
     </li>
   );
 
+  const filterItem = (f: Filter, i: number, n: number) => (
+    <li key={f.id} className={`rail-item filter${activeId === f.id ? " on" : ""}`}>
+      <button type="button" className="rail-main" aria-current={activeId === f.id} title={f.rules.map(describe).join(f.match === "any" ? " or " : ", ")}
+        onClick={() => openFilter(f)}>
+        <span className="rail-icon" aria-hidden>🔎</span>
+        <span className="rail-label">{f.name}</span>
+        <span className="rail-count">{filterCount(f) || ""}</span>
+      </button>
+      <span className="rail-actions">
+        {i > 0 && <button type="button" aria-label={`Move ${f.name} up`} title="Move up" onClick={() => filters.move(f.id, -1)}>↑</button>}
+        {i < n - 1 && <button type="button" aria-label={`Move ${f.name} down`} title="Move down" onClick={() => filters.move(f.id, 1)}>↓</button>}
+        <button type="button" aria-label={`Edit ${f.name}`} title="Edit" onClick={() => { openFilter(f); setDraft(structuredClone(f)); }}>✎</button>
+        <button type="button" className={`pin${f.pinned ? " on" : ""}`} aria-pressed={!!f.pinned}
+          aria-label={f.pinned ? `Unpin ${f.name}` : `Pin ${f.name}`} title={f.pinned ? "Unpin" : "Pin"} onClick={() => filters.togglePin(f.id)}>
+          📌
+        </button>
+      </span>
+    </li>
+  );
+
   return (
     <div className="tasks-view">
       <nav className={`rail${railOpen ? " open" : ""}`} aria-label="Task lists">
@@ -194,23 +224,18 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
             </li>
           ))}
         </ul>
+        {(pinnedFilters.length > 0 || pinned.length > 0) && (
+          <>
+            <div className="rail-head">Pinned</div>
+            <ul className="rail-list">
+              {pinnedFilters.map((f, i) => filterItem(f, i, pinnedFilters.length))}
+              {pinned.map((g) => tagItem(g, true))}
+            </ul>
+          </>
+        )}
         <div className="rail-head">Filters</div>
         <ul className="rail-list">
-          {filters.list.map((f, i) => (
-            <li key={f.id} className={`rail-item filter${activeId === f.id ? " on" : ""}`}>
-              <button type="button" className="rail-main" aria-current={activeId === f.id} title={f.rules.map(describe).join(f.match === "any" ? " or " : ", ")}
-                onClick={() => openFilter(f)}>
-                <span className="rail-icon" aria-hidden>🔎</span>
-                <span className="rail-label">{f.name}</span>
-                <span className="rail-count">{filterCount(f) || ""}</span>
-              </button>
-              <span className="rail-actions">
-                {i > 0 && <button type="button" aria-label={`Move ${f.name} up`} title="Move up" onClick={() => filters.move(f.id, -1)}>↑</button>}
-                {i < filters.list.length - 1 && <button type="button" aria-label={`Move ${f.name} down`} title="Move down" onClick={() => filters.move(f.id, 1)}>↓</button>}
-                <button type="button" aria-label={`Edit ${f.name}`} title="Edit" onClick={() => { openFilter(f); setDraft(structuredClone(f)); }}>✎</button>
-              </span>
-            </li>
-          ))}
+          {otherFilters.map((f, i) => filterItem(f, i, otherFilters.length))}
           <li className={`rail-item new-filter${draft && !saved ? " on" : ""}`}>
             <button type="button" className="rail-main" onClick={startFilter}>
               <span className="rail-icon" aria-hidden>＋</span>
@@ -218,12 +243,6 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
             </button>
           </li>
         </ul>
-        {pinned.length > 0 && (
-          <>
-            <div className="rail-head">Pinned</div>
-            <ul className="rail-list">{pinned.map((g) => tagItem(g, true))}</ul>
-          </>
-        )}
         {others.length > 0 && (
           <>
             <div className="rail-head">Tags</div>
@@ -251,7 +270,12 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
           {filter.length > 0 && <button type="button" className="btn ghost small" onClick={() => setFilter([])}>Clear</button>}
           <span className="spacer" />
           {!selecting && !draft && (saved
-            ? <button type="button" className="btn ghost small" onClick={() => setDraft(structuredClone(saved))}>Edit filter</button>
+            ? <>
+                <button type="button" className={`btn ghost small pin-btn${saved.pinned ? " on" : ""}`} aria-pressed={!!saved.pinned}
+                  title={saved.pinned ? "Unpin: take it out of Pinned and All tasks" : "Pin: keep it with your pinned tags, and give it a section in All tasks"}
+                  onClick={() => filters.togglePin(saved.id)}>📌 {saved.pinned ? "Pinned" : "Pin"}</button>
+                <button type="button" className="btn ghost small" onClick={() => setDraft(structuredClone(saved))}>Edit filter</button>
+              </>
             : <button type="button" className="btn ghost small" title="Show tasks by any property, and save it" onClick={startFilter}>+ Filter</button>)}
           {selecting ? (
             <>
