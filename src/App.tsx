@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import type { Block, Mode } from "./engine";
+import { DEFAULT_BOUNDS, insertBlock, type Block, type Mode } from "./engine";
 import { Editor } from "./Editor";
 import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useView, useWide, type Panes } from "./store";
-import { Timeline, type Day, type DayEvent } from "./Timeline";
+import { Timeline, timedFor, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
@@ -77,6 +77,20 @@ export default function App() {
 
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
+
+  /** Save the open block as edited, put a copy right after it, and open the copy.
+   *  Always pushes: a copy shouldn't squash the plans after it. */
+  const duplicate = (b: Block) => {
+    if (!open) return;
+    const len = b.end - b.start;
+    // after it if it fits before midnight, otherwise just before it
+    const start = b.end + len <= 24 * 60 ? b.end : Math.max(0, b.start - len);
+    const copy: Block = { ...b, id: newId(), start, end: start + len };
+    const day = days.find((d) => d.key === open.key);
+    const others = store.get(open.key).map((x) => (x.id === b.id ? b : x));
+    store.setDays({ [open.key]: insertBlock(others, copy, "push", DEFAULT_BOUNDS, day ? timedFor(day) : []) });
+    setOpen({ key: open.key, id: copy.id });
+  };
 
   const addNow = () => {
     // into today if it's on screen, otherwise the selected day
@@ -181,7 +195,7 @@ export default function App() {
       {showPlan && <button className="fab" aria-label="Add block" onClick={addNow}>+</button>}
 
       {open && openBlock && (
-        <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close}
+        <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate}
           onSave={(b) => { store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === b.id ? b : x)) }); close(); }}
           onDelete={() => { store.setDays({ [open.key]: store.get(open.key).filter((x) => x.id !== open.id) }); close(); }} />
       )}

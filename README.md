@@ -73,6 +73,9 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
 - **On the plan view**, due tasks show up on their day: with a time as a pill on a
   dashed line at that time, without one in the all-day row. Open tasks from past
   days collect on today, in red. Tick them off right there.
+- **Duplicate**: in a block's editor, it saves the block and puts a copy right
+  after it (pushing later blocks along), then opens the copy. In a task's editor, it
+  makes an open copy with the same tags, dates, priority, repeat and notes.
 - **Description and link**: tap a task to add them. The link shows under the task
   (tap to open) and the description as a short grey line.
 - **Repeating**: tap a task and pick Daily, Weekdays, Weekly, Every 2 weeks,

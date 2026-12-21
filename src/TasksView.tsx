@@ -351,6 +351,8 @@ function Row({ task, api, where, showDue = true, draggable }: {
           </div>
           <span className="spacer" />
           <button type="button" className="btn ghost small danger" onClick={() => api.remove(task.id)}>Delete</button>
+          <button type="button" className="btn ghost small" title="Save, and add a copy of this task"
+            onClick={() => { save(); api.duplicate(task.id); }}>Duplicate</button>
           <button type="submit" className="btn primary small">Save</button>
         </div>
       </form>

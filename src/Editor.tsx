@@ -10,6 +10,8 @@ type Props = {
   tasks: TaskApi;
   onSave: (b: Block) => void;
   onDelete: () => void;
+  /** Save this block and add a copy of it right after. */
+  onDuplicate?: (b: Block) => void;
   onClose: () => void;
 };
 
@@ -19,7 +21,7 @@ const fromInput = (s: string) => {
   return h * 60 + m;
 };
 
-export function Editor({ block, tasks, onSave, onDelete, onClose }: Props) {
+export function Editor({ block, tasks, onSave, onDelete, onDuplicate, onClose }: Props) {
   const [draft, setDraft] = useState(block);
   const title = useRef<HTMLInputElement>(null);
 
@@ -30,13 +32,14 @@ export function Editor({ block, tasks, onSave, onDelete, onClose }: Props) {
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
 
-  const save = () => {
+  const clean = (): Block => {
     let end = draft.end === 0 ? 24 * 60 : draft.end; // 12:00am end means midnight
     if (end <= draft.start) end = Math.min(24 * 60, draft.start + 15);
     const notes = draft.notes?.trim() || undefined;
     const url = normalizeUrl(draft.url ?? "") || undefined;
-    onSave({ ...draft, end, notes, url });
+    return { ...draft, end, notes, url };
   };
+  const save = () => onSave(clean());
 
   return (
     <div className="scrim" onPointerDown={onClose}>
@@ -74,6 +77,10 @@ export function Editor({ block, tasks, onSave, onDelete, onClose }: Props) {
         <ColorPicker value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
         <div className="row actions">
           <button type="button" className="btn ghost danger" onClick={onDelete}>Delete</button>
+          {onDuplicate && (
+            <button type="button" className="btn ghost" title="Save, and add a copy right after this block"
+              onClick={() => onDuplicate(clean())}>Duplicate</button>
+          )}
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary">Save</button>

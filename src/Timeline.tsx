@@ -77,7 +77,7 @@ function lanes(items: Span[]) {
 }
 
 /** Timed calendar events as minute spans on one day, clipped at midnight. */
-function timedFor(day: Day): Timed[] {
+export function timedFor(day: Day): Timed[] {
   const dayStart = new Date(day.date.getFullYear(), day.date.getMonth(), day.date.getDate()).getTime();
   return day.events
     .filter((e) => !e.allDay)

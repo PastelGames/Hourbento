@@ -133,7 +133,21 @@ export function useTasks() {
 
   const remove = useCallback((id: string) => db.write(taskKey(id), { id, deleted: true }), []);
 
-  return { tasks, add, update, toggle, remove };
+  /** A fresh, open copy of a task (same text, tags, dates, priority, repeat). */
+  const duplicate = useCallback(
+    (id: string): Task | null => {
+      const t = db.read<Task | null>(taskKey(id), null);
+      if (!t || t.deleted) return null;
+      const copy: Task = { ...t, id: newId(), done: false, created: Date.now() };
+      delete copy.doneAt;
+      delete copy.spawned;
+      put(copy);
+      return copy;
+    },
+    [put],
+  );
+
+  return { tasks, add, update, toggle, remove, duplicate };
 }
 
 export type TaskApi = ReturnType<typeof useTasks>;
