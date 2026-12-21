@@ -68,6 +68,11 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
   and give it its own section in All tasks. ↑ ↓ reorder pinned tags. Pins sync.
 - **Due dates**: the 📅 button next to the new-task field, or tap a task to change
   its text, tags, due date and priority.
+- **Due times**: tap a task to give it a time as well as a date. Timed tasks sort
+  first on their day and turn overdue once the time passes.
+- **On the plan view**, due tasks show up on their day: with a time as a pill on a
+  dashed line at that time, without one in the all-day row. Open tasks from past
+  days collect on today, in red. Tick them off right there.
 - **Description and link**: tap a task to add them. The link shows under the task
   (tap to open) and the description as a short grey line.
 - **Repeating**: tap a task and pick Daily, Weekdays, Weekly, Every 2 weeks,

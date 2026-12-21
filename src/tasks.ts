@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
-import { addDays, dateKey, newId } from "./store";
+import { addDays, dateKey, fmtTime, newId } from "./store";
 
 export type Task = {
   id: string;
@@ -17,6 +17,8 @@ export type Task = {
   doneAt?: number;
   /** Due date as a day key, "2026-12-28". */
   due?: string;
+  /** Due time, minutes from midnight; only with a due date. */
+  dueTime?: number;
   /** 1 = high, 2 = medium, 3 = low; none when unset. */
   priority?: Priority;
   /** Description. */
@@ -170,8 +172,15 @@ export function scheduleIndex(): Map<string, { day: string; title: string; start
 
 export type DueTone = "overdue" | "today" | "soon" | "later";
 
-/** "Today", "Tomorrow", "Wed", "Jan 4", "Overdue · Dec 18". */
-export function dueLabel(due: string, now = new Date()): { text: string; tone: DueTone } {
+/** "Today", "Tomorrow 9:00am", "Wed", "Jan 4", "Overdue · Dec 18". */
+export function dueLabel(due: string, now = new Date(), time?: number): { text: string; tone: DueTone } {
+  const r = dayLabel(due, now);
+  if (time === undefined) return r;
+  const late = r.tone === "today" && time < now.getHours() * 60 + now.getMinutes();
+  return { text: `${r.text} ${fmtTime(time)}`, tone: late ? "overdue" : r.tone };
+}
+
+function dayLabel(due: string, now: Date): { text: string; tone: DueTone } {
   const today = dateKey(now);
   const [y, m, d] = due.split("-").map(Number);
   const date = new Date(y, m - 1, d);
@@ -188,6 +197,8 @@ export function dueLabel(due: string, now = new Date()): { text: string; tone: D
 /** By due date (undated last), then priority (unset last), then newest first. */
 export function byDue(a: Task, b: Task) {
   if (a.due !== b.due) return !a.due ? 1 : !b.due ? -1 : a.due < b.due ? -1 : 1;
+  const ta = a.dueTime ?? 9999, tb = b.dueTime ?? 9999; // timed first, by time
+  if (ta !== tb) return ta - tb;
   const pa = a.priority ?? 4, pb = b.priority ?? 4;
   if (pa !== pb) return pa - pb;
   return b.created - a.created;

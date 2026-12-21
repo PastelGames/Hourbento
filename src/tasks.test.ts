@@ -44,6 +44,15 @@ describe("due dates", () => {
     expect(dueLabel("2026-12-19", now).tone).toBe("overdue");
     expect(dueLabel("2026-12-30", now).tone).toBe("later");
   });
+  it("adds the time, and is overdue once the time has passed", () => {
+    expect(dueLabel("2026-12-22", now, 9 * 60 + 30)).toEqual({ text: "Tomorrow 9:30am", tone: "soon" });
+    expect(dueLabel("2026-12-21", now, 15 * 60).tone).toBe("today");
+    expect(dueLabel("2026-12-21", now, 9 * 60).tone).toBe("overdue"); // it's 10am
+  });
+  it("puts timed tasks first on a day, by time", () => {
+    const mk = (id: string, dueTime?: number): Task => ({ id, title: id, tags: [], done: false, created: 0, due: "2026-12-22", dueTime });
+    expect([mk("none"), mk("pm", 900), mk("am", 540)].sort(byDue).map((t) => t.id)).toEqual(["am", "pm", "none"]);
+  });
   it("sorts by due date, undated last", () => {
     const mk = (id: string, due?: string, created = 0): Task => ({ id, title: id, tags: [], done: false, created, due });
     const order = [mk("none", undefined, 5), mk("late", "2026-12-30"), mk("soon", "2026-12-22"), mk("none2", undefined, 9)].sort(byDue);

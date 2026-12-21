@@ -3,7 +3,7 @@ import { applyEdit, DEFAULT_BOUNDS, insertBlock, snap, type Block, type EditKind
 import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
-import { blockTasks, type Task } from "./tasks";
+import { blockTasks, byDue, type Task } from "./tasks";
 import { Check, TASK_MIME } from "./TaskRow";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
@@ -330,7 +330,20 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     };
   });
 
-  const anyAllDay = days.some((d) => d.events.some((e) => e.allDay));
+  // Tasks due on each day: without a time in the all-day row (plus anything
+  // overdue, on today), with a time as a marker on the timeline.
+  const allTasks = Object.values(tasks);
+  const due = days.map((day) => {
+    // open tasks from past days move to today (as overdue); past days keep what got done
+    const on = allTasks.filter((t) => t.due === day.key && (t.done || day.key >= todayKey));
+    const overdue = day.key === todayKey ? allTasks.filter((t) => !t.done && t.due && t.due < todayKey) : [];
+    const timed = new Map<number, Task[]>();
+    for (const t of on.filter((t) => t.dueTime !== undefined).sort(byDue)) {
+      timed.set(t.dueTime!, [...(timed.get(t.dueTime!) ?? []), t]);
+    }
+    return { untimed: [...overdue.sort(byDue), ...on.filter((t) => t.dueTime === undefined).sort(byDue)], timed };
+  });
+  const anyAllDay = days.some((d) => d.events.some((e) => e.allDay)) || due.some((d) => d.untimed.length > 0);
   const showHead = week || anyAllDay;
 
   return (
@@ -339,7 +352,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
         {showHead && (
           <>
             <div className="corner">{anyAllDay && <span className="allday-label">all day</span>}</div>
-            {days.map((day) => {
+            {days.map((day, i) => {
               const isToday = day.key === todayKey;
               return (
                 <div key={day.key} className="col-head">
@@ -362,6 +375,13 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                         onClick={() => onOpenEvent(e)}>
                         {e.title}
                       </button>
+                    ))}
+                    {due[i].untimed.map((t) => (
+                      <div key={t.id} title={t.title}
+                        className={`allday-task${t.done ? " done" : ""}${!t.done && t.due! < todayKey ? " overdue" : ""}`}>
+                        <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
+                        <span>{t.title}</span>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -417,6 +437,21 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   onChange({ [day.key]: insertBlock(day.blocks, nb, mode, DEFAULT_BOUNDS, walls(i)) });
                 }
               }}>
+              {[...due[i].timed].map(([time, ts]) => (
+                <div key={`due-${time}`} className="due-mark" style={{ top: time * PX_PER_MIN }}>
+                  <div className="due-mark-pills">
+                    {ts.map((t) => (
+                      <div key={t.id} title={`${t.title} · due ${fmtTime(time)}`}
+                        className={`due-pill${t.done ? " done" : ""}${!t.done && isToday && time < nowMin ? " overdue" : ""}`}
+                        onPointerDown={(e) => e.stopPropagation()}>
+                        <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
+                        <span className="due-pill-title">{t.title}</span>
+                        <span className="due-pill-time">{fmtTime(time)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
               {dropAt?.day === i && dropAt.start !== undefined && (
                 <div className="drop-ghost" style={{ top: dropAt.start * PX_PER_MIN, height: 60 * PX_PER_MIN }}>
                   + New block at {fmtTime(dropAt.start)}

@@ -29,8 +29,8 @@ const parseDay = (key: string) => {
   return new Date(y, m - 1, d);
 };
 
-export function DueChip({ due }: { due: string }) {
-  const { text, tone } = dueLabel(due);
+export function DueChip({ due, time }: { due: string; time?: number }) {
+  const { text, tone } = dueLabel(due, new Date(), time);
   return <span className={`due-chip ${tone}`}>{text}</span>;
 }
 
@@ -243,7 +243,10 @@ const REPEATS: { key: string; label: string; r?: Repeat }[] = [
 ];
 const repeatKey = (r?: Repeat) => (r ? `${r.every}-${r.unit}` : "");
 
-type Draft = { text: string; due: string; priority?: Priority; notes: string; url: string; repeat?: Repeat; custom: boolean };
+const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const fromTime = (s: string) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
+
+type Draft = { text: string; due: string; time: string; priority?: Priority; notes: string; url: string; repeat?: Repeat; custom: boolean };
 
 function Row({ task, api, where, showDue = true, draggable }: {
   task: Task; api: TaskApi; where: ReactNode; showDue?: boolean; draggable?: boolean;
@@ -252,7 +255,7 @@ function Row({ task, api, where, showDue = true, draggable }: {
   const form = useRef<HTMLFormElement>(null);
 
   const startEdit = () => setEdit({
-    text: taskText(task), due: task.due ?? "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "",
+    text: taskText(task), due: task.due ?? "", time: task.dueTime !== undefined ? toTime(task.dueTime) : "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "",
     repeat: task.repeat, custom: !!task.repeat && !REPEATS.some((x) => x.key === repeatKey(task.repeat)),
   });
 
@@ -269,6 +272,7 @@ function Row({ task, api, where, showDue = true, draggable }: {
       for (const [k, v] of [["due", due], ["priority", p], ["notes", notes], ["url", url], ["repeat", edit.repeat]] as const) {
         if (v) (next as Record<string, unknown>)[k] = v; else delete (next as Record<string, unknown>)[k];
       }
+      if (due && edit.time) next.dueTime = fromTime(edit.time); else delete next.dueTime;
       api.update(next);
     }
     setEdit(null);
@@ -301,7 +305,12 @@ function Row({ task, api, where, showDue = true, draggable }: {
             <span>Due</span>
             <input type="date" value={edit.due} onChange={(e) => setEdit({ ...edit, due: e.target.value })} />
           </label>
-          {edit.due && !edit.repeat && <button type="button" className="btn ghost small" onClick={() => setEdit({ ...edit, due: "" })}>No date</button>}
+          <label className="due-field">
+            <input type="time" step={300} value={edit.time} aria-label="Due time"
+              onChange={(e) => setEdit({ ...edit, time: e.target.value, due: edit.due || (e.target.value ? dateKey(new Date()) : "") })} />
+          </label>
+          {edit.time && <button type="button" className="btn ghost small" onClick={() => setEdit({ ...edit, time: "" })}>No time</button>}
+          {edit.due && !edit.time && !edit.repeat && <button type="button" className="btn ghost small" onClick={() => setEdit({ ...edit, due: "" })}>No date</button>}
           <label className="due-field">
             <span aria-hidden>🔁</span>
             <select className="repeat-select" value={sel} aria-label="Repeat"
@@ -349,7 +358,8 @@ function Row({ task, api, where, showDue = true, draggable }: {
   }
 
   const meta: ReactNode[] = [];
-  if (showDue && task.due && !task.done) meta.push(<DueChip key="due" due={task.due} />);
+  if (showDue && task.due && !task.done) meta.push(<DueChip key="due" due={task.due} time={task.dueTime} />);
+  else if (!showDue && task.dueTime !== undefined && !task.done) meta.push(<span key="time" className="due-chip soon">{fmtTime(task.dueTime)}</span>);
   if (task.repeat) meta.push(<span key="rep" className="repeat-chip" title="Repeats">🔁 {repeatLabel(task.repeat)}</span>);
   if (task.url) meta.push(
     <button key="url" type="button" className="task-link" title={task.url} aria-label={`Open link for ${task.title}`}
