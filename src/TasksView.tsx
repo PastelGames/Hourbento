@@ -380,7 +380,11 @@ function Row({ task, api, where, showDue = true, draggable, sel }: {
               onChange={(e) => {
                 const k = e.target.value;
                 if (k === "custom") setEdit({ ...edit, custom: true, repeat: edit.repeat ?? { every: 3, unit: "day" } });
-                else setEdit({ ...edit, custom: false, repeat: REPEATS.find((x) => x.key === k)?.r });
+                else {
+                  const r = REPEATS.find((x) => x.key === k)?.r;
+                  // keep "after I finish it" when switching between presets
+                  setEdit({ ...edit, custom: false, repeat: r && edit.repeat?.from ? { ...r, from: edit.repeat.from } : r });
+                }
               }}>
               {REPEATS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
             </select>
@@ -401,7 +405,33 @@ function Row({ task, api, where, showDue = true, draggable, sel }: {
             </span>
           )}
         </div>
-        {edit.repeat && !edit.due && <p className="hint repeat-hint">Starts today. Ticking it off makes the next one.</p>}
+        {edit.repeat && (
+          <div className="task-edit-row">
+            <div className="prio-seg" role="radiogroup" aria-label="Repeat from">
+              {([["due", "On schedule"], ["done", "After I finish it"]] as const).map(([f, label]) => {
+                const on = (edit.repeat!.from ?? "due") === f;
+                return (
+                  <button key={f} type="button" role="radio" aria-checked={on} className={on ? "on" : ""}
+                    onClick={() => {
+                      const r = { ...edit.repeat! };
+                      if (f === "done") r.from = "done"; else delete r.from;
+                      setEdit({ ...edit, repeat: r });
+                    }}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {edit.repeat && (
+          <p className="hint repeat-hint">
+            {edit.repeat.from === "done"
+              ? "The next one is due counting from the day you tick this off."
+              : "The next one keeps to the schedule, counting from the due date."}
+            {!edit.due && " Starts today."}
+          </p>
+        )}
         <div className="task-edit-row">
           <div className="prio-seg" role="radiogroup" aria-label="Priority">
             {([undefined, 1, 2, 3] as (Priority | undefined)[]).map((p) => (

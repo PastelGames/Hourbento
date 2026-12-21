@@ -39,7 +39,11 @@ export type Subtask = { id: string; title: string; done: boolean };
 /** Same subtasks, all unticked (for the next repeat or a copy). */
 const freshSubs = (s?: Subtask[]) => s?.map((x) => ({ ...x, id: newId(), done: false }));
 export type RepeatUnit = "day" | "weekday" | "week" | "month" | "year";
-export type Repeat = { every: number; unit: RepeatUnit };
+/**
+ * `from`: "due" (default) repeats on a schedule, counted from the due date;
+ * "done" counts from the day you tick it off ("3 days after I water the plants").
+ */
+export type Repeat = { every: number; unit: RepeatUnit; from?: "due" | "done" };
 
 export const taskKey = (id: string) => `task-${id}`;
 const isTaskKey = (k: string) => k.startsWith("task-");
@@ -113,7 +117,7 @@ export function useTasks() {
         const today = dateKey(new Date());
         const next: Task = {
           ...t, id: newId(), done: false, created: Date.now(),
-          due: nextDue(t.due ?? today, t.repeat, today),
+          due: t.repeat.from === "done" ? nextDue(today, t.repeat, today) : nextDue(t.due ?? today, t.repeat, today),
         };
         if (t.subtasks) next.subtasks = freshSubs(t.subtasks);
         delete next.doneAt;
@@ -343,8 +347,9 @@ const UNIT_WORD: Record<RepeatUnit, [string, string]> = {
   day: ["day", "days"], weekday: ["weekday", "weekdays"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"],
 };
 
-/** "Daily", "Weekdays", "Weekly", "Every 2 weeks"... */
+/** "Daily", "Weekdays", "Every 2 weeks", "1 week after done"... */
 export function repeatLabel(r: Repeat): string {
+  if (r.from === "done") return `${r.every} ${UNIT_WORD[r.unit][r.every === 1 ? 0 : 1]} after done`;
   if (r.every === 1) return { day: "Daily", weekday: "Weekdays", week: "Weekly", month: "Monthly", year: "Yearly" }[r.unit];
   return `Every ${r.every} ${UNIT_WORD[r.unit][1]}`;
 }

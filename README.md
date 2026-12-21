@@ -89,6 +89,9 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
   Monthly, Yearly or a custom "every N days/weeks/…". Ticking one off keeps that one
   as done (so blocks stay ticked) and makes the next one, counted from its due date
   and always after today. Un-ticking it takes the next one back.
+  Choose **On schedule** (counts from the due date, e.g. rent on the 1st) or
+  **After I finish it** (counts from the day you tick it off, e.g. water the plants
+  3 days after you last did).
 - **Priority**: type `!1` (high), `!2` (medium) or `!3` (low), or use the ⚑ button.
   The checkbox shows it in red, orange or blue, and higher priority sorts first.
 - **Side by side**, drag a task onto a block to add it to that block, or onto empty

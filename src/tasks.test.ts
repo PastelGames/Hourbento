@@ -83,5 +83,7 @@ describe("repeating", () => {
   it("labels", () => {
     expect(repeatLabel({ every: 1, unit: "weekday" })).toBe("Weekdays");
     expect(repeatLabel({ every: 3, unit: "day" })).toBe("Every 3 days");
+    expect(repeatLabel({ every: 3, unit: "day", from: "done" })).toBe("3 days after done");
+    expect(repeatLabel({ every: 1, unit: "week", from: "done" })).toBe("1 week after done");
   });
 });
