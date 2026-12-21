@@ -62,7 +62,9 @@ Blocks, the default week, palettes and the calendar list sync through
 [Supabase](https://supabase.com) (Postgres + auth). Day/week view, drag mode and
 downloaded calendar feeds stay per device.
 
-- Sign-in is passwordless: the app emails a 6-digit code.
+- Sign-in is email + password, set up for personal use with no email sending at
+  all. (`src/cloud.ts` also has emailed-code sign-in, `sendCode`/`verifyCode`, for
+  when there's a custom email sender; see below.)
 - Each day (and each weekday of the default week, the palettes, the calendar list)
   is one row. The newest edit of a row wins, so edits to different days on different
   devices never clash. Edits to the *same* day on two devices while offline keep
@@ -79,11 +81,17 @@ downloaded calendar feeds stay per device.
 1. Create a project at supabase.com (the free tier is plenty to start).
 2. **SQL Editor** → run `supabase/migrations/20261221000000_kv.sql`
    (or `npx supabase link` then `npx supabase db push`).
-3. **Authentication → Emails → Templates**: in *Magic Link* and *Confirm signup*,
-   replace the body with `supabase/templates/code.html` (it shows `{{ .Token }}`
-   instead of a link, since the apps sign in with a code).
-4. **Authentication → Emails → SMTP**: set up your own email sender before real
-   users. Supabase's built-in sender is for testing and only sends a few emails an hour.
+3. **Authentication → Sign In / Providers → Email**: turn off **Confirm email**,
+   so creating an account in the app needs no email.
+4. Create your account in the app (☁️ → *Create account*), then turn off **Allow new
+   users to sign up** (Authentication → Sign In / Providers) so nobody else can make
+   one. Keep the password in a password manager: without an email sender there's
+   no "forgot password".
+
+Before other people use it: set up a custom email sender (**Authentication →
+Emails → SMTP**, e.g. Resend), turn **Confirm email** back on, and put
+`supabase/templates/code.html` into the *Magic Link* and *Confirm signup* templates
+(it shows `{{ .Token }}`) to switch the app to emailed codes.
 5. Copy `.env.example` to `.env.local` and fill in the project URL and the
    anon/publishable key (**Project Settings → API**). That key is meant to be
    public; the security comes from Row Level Security.

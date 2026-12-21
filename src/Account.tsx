@@ -25,8 +25,7 @@ function relative(t: number) {
 
 export function Account({ account, onClose }: Props) {
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [armed, setArmed] = useState<"delete" | null>(null);
@@ -54,17 +53,12 @@ export function Account({ account, onClose }: Props) {
     }
   };
 
-  const send = (e: FormEvent) => {
+  const ok = email.includes("@") && password.length >= 8;
+  const signIn = (e: FormEvent) => {
     e.preventDefault();
-    void attempt(async () => {
-      await account.sendCode(email.trim());
-      setStep("code");
-    });
+    void attempt(() => account.signInWithPassword(email.trim(), password));
   };
-  const verify = (e: FormEvent) => {
-    e.preventDefault();
-    void attempt(() => account.verifyCode(email.trim(), code.replace(/\s/g, "")));
-  };
+  const create = () => void attempt(() => account.signUp(email.trim(), password));
 
   return (
     <div className="scrim" onPointerDown={onClose}>
@@ -103,38 +97,25 @@ export function Account({ account, onClose }: Props) {
               {armed === "delete" && <span className="hint">Plans on this device are kept.</span>}
             </div>
           </>
-        ) : step === "email" ? (
-          <form className="acct-form" onSubmit={send}>
-            <p className="hint">
-              Sign in to keep your plans on all your devices. We'll email you a code; no password.
-            </p>
-            <input className="field" type="email" autoComplete="email" inputMode="email" required
-              placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <div className="row actions">
-              <span className="spacer" />
-              <button type="button" className="btn ghost" onClick={onClose}>Not now</button>
-              <button type="submit" className="btn primary" disabled={busy || !email.includes("@")}>
-                {busy ? "Sending…" : "Email me a code"}
-              </button>
-            </div>
-          </form>
         ) : (
-          <form className="acct-form" onSubmit={verify}>
-            <p className="hint">Enter the code we sent to <em>{email}</em>.</p>
-            <input className="field code" autoComplete="one-time-code" inputMode="numeric" required autoFocus
-              placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} maxLength={12} />
+          <form className="acct-form" onSubmit={signIn}>
+            <p className="hint">
+              Sign in to keep your plans on all your devices. First time? Pick a password and tap
+              <em> Create account</em>; use the same email and password on your other devices.
+            </p>
+            <input className="field" type="email" autoComplete="username" inputMode="email" required
+              aria-label="Email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className="field" type="password" autoComplete="current-password" required minLength={8}
+              aria-label="Password" placeholder="Password (8+ characters)" value={password} onChange={(e) => setPassword(e.target.value)} />
             <div className="row actions">
-              <button type="button" className="btn ghost" onClick={() => { setStep("email"); setCode(""); setError(null); }}>
-                Use another email
-              </button>
+              <button type="button" className="btn ghost" disabled={busy || !ok} onClick={create}>Create account</button>
               <span className="spacer" />
-              <button type="submit" className="btn primary" disabled={busy || code.replace(/\s/g, "").length < 6}>
-                {busy ? "Checking…" : "Sign in"}
+              <button type="submit" className="btn primary" disabled={busy || !ok}>
+                {busy ? "Signing in…" : "Sign in"}
               </button>
             </div>
           </form>
         )}
-
         {error && <p className="acct-error" role="alert">{error}</p>}
       </div>
     </div>

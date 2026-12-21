@@ -88,7 +88,22 @@ export function useAccount() {
     status,
     syncNow: () => sync.current?.now(),
 
-    /** Email a one-time sign-in code (creates the account the first time). */
+    async signInWithPassword(email: string, password: string) {
+      const { error } = await supabase!.auth.signInWithPassword({ email, password });
+      if (error) throw new Error(error.message);
+    },
+    /** Create an account. Needs "Confirm email" off in Supabase when no email sender is set up. */
+    async signUp(email: string, password: string) {
+      const { data, error } = await supabase!.auth.signUp({ email, password });
+      if (error) throw new Error(error.message);
+      if (!data.session) {
+        throw new Error(
+          'Account created, but Supabase wants the email confirmed first. Turn off "Confirm email" (Authentication → Sign In / Providers → Email), then sign in.',
+        );
+      }
+    },
+
+    /** Email a one-time sign-in code (needs a custom email sender; not used by the UI yet). */
     async sendCode(email: string) {
       const { error } = await supabase!.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
       if (error) throw new Error(error.message);
