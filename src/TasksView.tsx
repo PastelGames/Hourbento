@@ -3,10 +3,11 @@ import * as db from "./db";
 import { dateKey, fmtTime } from "./store";
 import {
   allTags, byDue, dueLabel, parseTask, scheduleIndex, taskText,
-  PRIORITY_LABEL, repeatLabel, type PinApi, type Priority, type Repeat, type RepeatUnit, type Task, type TaskApi,
+  PRIORITY_LABEL, repeatLabel, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
+import { newId } from "./store";
 import { normalizeUrl, openUrl } from "./platform";
-import { TagChip, TaskRow } from "./TaskRow";
+import { Check, TagChip, TaskRow } from "./TaskRow";
 
 export type Scope = "all" | "today" | "upcoming";
 
@@ -40,6 +41,23 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
   const [filter, setFilter] = useState<string[]>([]);
   const [showDone, setShowDone] = useState(false);
   const [railOpen, setRailOpen] = useState(false); // narrow layouts: the full tag list
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
+  const sel: SelectApi = {
+    active: selecting,
+    has: (id) => picked.has(id),
+    toggle: (id) => {
+      setSelecting(true);
+      setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+    },
+  };
+  useEffect(() => {
+    if (!selecting) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && stopSelecting();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [selecting]);
   const today = dateKey(new Date());
 
   const all = Object.values(api.tasks);
@@ -166,6 +184,17 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
           <h2>{title}</h2>
           {filter.map((g) => <TagChip key={g} tag={g} on onClick={() => toggleTag(g)} />)}
           {filter.length > 0 && <button type="button" className="btn ghost small" onClick={() => setFilter([])}>Clear</button>}
+          <span className="spacer" />
+          {selecting ? (
+            <>
+              <button type="button" className="btn ghost small"
+                onClick={() => setPicked(new Set([...open, ...(showDone ? done : [])].map((t) => t.id)))}>Select all</button>
+              <button type="button" className="btn tonal small" onClick={stopSelecting}>Cancel</button>
+            </>
+          ) : (
+            all.length > 0 && <button type="button" className="btn ghost small" title="Select several tasks (or Ctrl/Cmd-click a task)"
+              onClick={() => setSelecting(true)}>Select</button>
+          )}
         </header>
 
         <AddTask filter={filter} defaultDue={scope === "today" ? today : undefined} onAdd={api.add} />
@@ -182,7 +211,7 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
           {sections.map((s) => (
             <div key={s.key} className="task-section">
               {s.head && <div className={`section-head${s.key === "overdue" ? " overdue" : ""}`}>{s.head}<span>{s.tasks.length}</span></div>}
-              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} where={where(t)} draggable={canDrag} showDue={scope === "all" || s.key === "overdue"} />)}
+              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} draggable={canDrag} showDue={scope === "all" || s.key === "overdue"} />)}
             </div>
           ))}
           {done.length > 0 && (
@@ -190,10 +219,14 @@ export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
               <button type="button" className="done-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
                 {showDone ? "▾" : "▸"} Done ({done.length})
               </button>
-              {showDone && done.map((t) => <Row key={t.id} task={t} api={api} where={where(t)} />)}
+              {showDone && done.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} />)}
             </>
           )}
         </div>
+        {selecting && (
+          <BulkBar api={api} ids={[...picked].filter((id) => api.tasks[id])} allTags={tags}
+            onDone={stopSelecting} />
+        )}
       </section>
     </div>
   );
@@ -246,17 +279,25 @@ const repeatKey = (r?: Repeat) => (r ? `${r.every}-${r.unit}` : "");
 const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const fromTime = (s: string) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 
-type Draft = { text: string; due: string; time: string; priority?: Priority; notes: string; url: string; repeat?: Repeat; custom: boolean };
+type Draft = {
+  text: string; due: string; time: string; priority?: Priority; notes: string; url: string;
+  repeat?: Repeat; custom: boolean; subs: Subtask[]; newSub: string;
+};
 
-function Row({ task, api, where, showDue = true, draggable }: {
-  task: Task; api: TaskApi; where: ReactNode; showDue?: boolean; draggable?: boolean;
+export type SelectApi = { active: boolean; has: (id: string) => boolean; toggle: (id: string) => void };
+
+function Row({ task, api, where, showDue = true, draggable, sel }: {
+  task: Task; api: TaskApi; where: ReactNode; showDue?: boolean; draggable?: boolean; sel?: SelectApi;
 }) {
   const [edit, setEdit] = useState<Draft | null>(null);
+  const [open, setOpen] = useState(false); // subtasks shown under the row
+  const [quick, setQuick] = useState("");
   const form = useRef<HTMLFormElement>(null);
 
   const startEdit = () => setEdit({
     text: taskText(task), due: task.due ?? "", time: task.dueTime !== undefined ? toTime(task.dueTime) : "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "",
     repeat: task.repeat, custom: !!task.repeat && !REPEATS.some((x) => x.key === repeatKey(task.repeat)),
+    subs: task.subtasks ?? [], newSub: "",
   });
 
   const save = () => {
@@ -273,6 +314,9 @@ function Row({ task, api, where, showDue = true, draggable }: {
         if (v) (next as Record<string, unknown>)[k] = v; else delete (next as Record<string, unknown>)[k];
       }
       if (due && edit.time) next.dueTime = fromTime(edit.time); else delete next.dueTime;
+      const subs = [...edit.subs, ...(edit.newSub.trim() ? [{ id: newId(), title: edit.newSub, done: false }] : [])]
+        .map((x) => ({ ...x, title: x.title.trim() })).filter((x) => x.title);
+      if (subs.length) next.subtasks = subs; else delete next.subtasks;
       api.update(next);
     }
     setEdit(null);
@@ -299,6 +343,25 @@ function Row({ task, api, where, showDue = true, draggable }: {
           {edit.url.trim() && (
             <button type="button" className="btn ghost small" onClick={() => openUrl(normalizeUrl(edit.url))}>Open</button>
           )}
+        </div>
+        <div className="sub-edit" aria-label="Subtasks">
+          {edit.subs.map((x, i) => (
+            <div key={x.id} className="sub-row">
+              <Check done={x.done} label={x.title || "Subtask"}
+                onToggle={() => setEdit({ ...edit, subs: edit.subs.map((y, j) => (j === i ? { ...y, done: !y.done } : y)) })} />
+              <input className="sub-input" value={x.title} aria-label="Subtask"
+                onChange={(e) => setEdit({ ...edit, subs: edit.subs.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)) })} />
+              <button type="button" className="task-x" aria-label={`Remove subtask ${x.title}`}
+                onClick={() => setEdit({ ...edit, subs: edit.subs.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          <input className="sub-input add" placeholder="+ Add a subtask" value={edit.newSub} aria-label="New subtask"
+            onChange={(e) => setEdit({ ...edit, newSub: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault(); // add it, don't save yet
+              if (edit.newSub.trim()) setEdit({ ...edit, subs: [...edit.subs, { id: newId(), title: edit.newSub.trim(), done: false }], newSub: "" });
+            }} />
         </div>
         <div className="task-edit-row">
           <label className="due-field">
@@ -367,14 +430,136 @@ function Row({ task, api, where, showDue = true, draggable }: {
     <button key="url" type="button" className="task-link" title={task.url} aria-label={`Open link for ${task.title}`}
       onClick={() => openUrl(task.url!)}>🔗 {linkHost(task.url)}</button>,
   );
+  const subs = task.subtasks ?? [];
+  if (subs.length) meta.unshift(
+    <button key="subs" type="button" className={`sub-chip${open ? " open" : ""}${subs.every((x) => x.done) ? " all" : ""}`}
+      aria-expanded={open} title={open ? "Hide subtasks" : "Show subtasks"} onClick={() => setOpen(!open)}>
+      ☑ {subs.filter((x) => x.done).length}/{subs.length}
+    </button>,
+  );
   if (where) meta.push(<span key="where" style={{ display: "contents" }}>{where}</span>);
 
+  const selecting = sel?.active;
   return (
-    <TaskRow task={task} onToggle={() => api.toggle(task.id)} draggable={draggable && !task.done}
-      desc={task.notes} sub={meta.length ? <>{meta}</> : undefined} onTitleClick={startEdit} />
+    <>
+      <TaskRow task={task} onToggle={() => api.toggle(task.id)} draggable={draggable && !task.done}
+        desc={task.notes} sub={meta.length ? <>{meta}</> : undefined}
+        select={selecting ? { on: sel!.has(task.id), onToggle: () => sel!.toggle(task.id) } : undefined}
+        // ctrl/cmd-click starts selecting
+        onTitleClick={(e) => (e && (e.ctrlKey || e.metaKey) && sel ? sel.toggle(task.id) : startEdit())} />
+      {open && !selecting && (
+        <div className="sub-list">
+          {subs.map((x) => (
+            <div key={x.id} className={`sub-row${x.done ? " done" : ""}`}>
+              <Check done={x.done} label={x.title} onToggle={() => api.toggleSub(task.id, x.id)} />
+              <span>{x.title}</span>
+            </div>
+          ))}
+          <input className="sub-input add" placeholder="+ Add a subtask" value={quick} aria-label={`New subtask for ${task.title}`}
+            onChange={(e) => setQuick(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && quick.trim()) { api.addSub(task.id, quick); setQuick(""); } }} />
+        </div>
+      )}
+    </>
   );
 }
 
 const linkHost = (u: string) => {
   try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "link"; }
 };
+/** Actions for the selected tasks. */
+function BulkBar({ api, ids, allTags: tagList, onDone }: {
+  api: TaskApi; ids: string[]; allTags: string[]; onDone: () => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tag, setTag] = useState("");
+  const tasks = ids.map((id) => api.tasks[id]);
+  const n = ids.length;
+  const anyOpen = tasks.some((t) => !t.done);
+  const anyDone = tasks.some((t) => t.done);
+  const theirTags = [...new Set(tasks.flatMap((t) => t.tags))];
+  const today = dateKey(new Date());
+  const inDays = (d: number) => { const x = new Date(); x.setDate(x.getDate() + d); return dateKey(x); };
+
+  const setDue = (due: string | null) => api.updateMany(ids, (t) => {
+    const next = { ...t };
+    if (due) next.due = due;
+    else if (!t.repeat) { delete next.due; delete next.dueTime; } // repeating tasks keep a date
+    return next;
+  });
+  const setPriority = (p?: Priority) => api.updateMany(ids, (t) => {
+    const next = { ...t };
+    if (p) next.priority = p; else delete next.priority;
+    return next;
+  });
+  const addTag = (raw: string) => {
+    const g = raw.replace(/^#/, "").trim().toLowerCase();
+    if (!/^[\p{L}\p{N}_-]+$/u.test(g)) return;
+    api.updateMany(ids, (t) => (t.tags.includes(g) ? null : { ...t, tags: [...t.tags, g] }));
+    setTag("");
+  };
+  const removeTag = (g: string) => api.updateMany(ids, (t) => (t.tags.includes(g) ? { ...t, tags: t.tags.filter((x) => x !== g) } : null));
+
+  return (
+    <div className="bulk-bar" role="toolbar" aria-label="Selected tasks">
+      <div className="bulk-count">{n === 0 ? "Tap tasks to select them" : `${n} selected`}</div>
+      {n > 0 && (
+        <div className="bulk-actions">
+          {anyOpen && (
+            <button type="button" className="btn primary small"
+              onClick={() => { tasks.filter((t) => !t.done).forEach((t) => api.toggle(t.id)); onDone(); }}>✓ Complete</button>
+          )}
+          {anyDone && (
+            <button type="button" className="btn ghost small"
+              onClick={() => tasks.filter((t) => t.done).forEach((t) => api.toggle(t.id))}>Reopen</button>
+          )}
+          <select className="repeat-select" aria-label="Set due date" value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "pick") return;
+              setDue(v === "none" ? null : v);
+            }}>
+            <option value="" disabled>📅 Due…</option>
+            <option value={today}>Today</option>
+            <option value={inDays(1)}>Tomorrow</option>
+            <option value={inDays(7)}>In a week</option>
+            <option value="none">No date</option>
+          </select>
+          <label className="due-pick small" title="Pick a due date">
+            <span aria-hidden>📆</span>
+            <input type="date" value="" aria-label="Pick a due date" onChange={(e) => e.target.value && setDue(e.target.value)} />
+          </label>
+          <select className="repeat-select" aria-label="Set priority" value=""
+            onChange={(e) => setPriority(e.target.value === "0" ? undefined : (Number(e.target.value) as Priority))}>
+            <option value="" disabled>⚑ Priority…</option>
+            <option value="1">High</option>
+            <option value="2">Medium</option>
+            <option value="3">Low</option>
+            <option value="0">None</option>
+          </select>
+          <form className="bulk-tag" onSubmit={(e) => { e.preventDefault(); addTag(tag); }}>
+            <input className="sub-input" list="bulk-tags" placeholder="+ #tag" value={tag} aria-label="Add a tag"
+              onChange={(e) => setTag(e.target.value)} />
+            <datalist id="bulk-tags">{tagList.map((g) => <option key={g} value={g} />)}</datalist>
+          </form>
+          {theirTags.length > 0 && (
+            <select className="repeat-select" aria-label="Remove a tag" value="" onChange={(e) => e.target.value && removeTag(e.target.value)}>
+              <option value="" disabled>– Remove tag…</option>
+              {theirTags.map((g) => <option key={g} value={g}>#{g}</option>)}
+            </select>
+          )}
+          <button type="button" className="btn ghost small" onClick={() => { ids.forEach((id) => api.duplicate(id)); onDone(); }}>Duplicate</button>
+          <button type="button" className={`btn small ${confirmDelete ? "danger-solid" : "ghost danger"}`}
+            onClick={() => {
+              if (!confirmDelete) { setConfirmDelete(true); return; }
+              ids.forEach((id) => api.remove(id));
+              onDone();
+            }}
+            onBlur={() => setConfirmDelete(false)}>
+            {confirmDelete ? `Delete ${n}?` : "Delete"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

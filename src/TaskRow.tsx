@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { colorVars, usePalette } from "./palette";
 import { PRIORITY_LABEL, type Priority, type Task } from "./tasks";
 
@@ -45,16 +45,22 @@ type Props = {
   children?: ReactNode;
   /** A line under the title, e.g. where it's scheduled. */
   sub?: ReactNode;
-  onTitleClick?: () => void;
+  onTitleClick?: (e: MouseEvent | null) => void;
+  /** Select mode: a selection box instead of the checkbox, and the row toggles it. */
+  select?: { on: boolean; onToggle: () => void };
   /** Description, shown as a muted line under the title. */
   desc?: string;
   /** Let the row be dragged onto the timeline. */
   draggable?: boolean;
 };
 
-export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable, desc }: Props) {
+export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable, desc, select }: Props) {
+  if (select) draggable = false;
+  const titleClick = select ? () => select.onToggle() : onTitleClick;
   return (
-    <div className={`task-row${task.done ? " done" : ""}${draggable ? " draggable" : ""}`} draggable={draggable}
+    <div className={`task-row${task.done ? " done" : ""}${draggable ? " draggable" : ""}${select ? " selecting" : ""}${select?.on ? " selected" : ""}`}
+      draggable={draggable}
+      onClick={select ? (e) => { if (!(e.target as HTMLElement).closest("button, a, input")) select.onToggle(); } : undefined}
       onDragStart={draggable ? (e) => {
         e.dataTransfer.setData(TASK_MIME, task.id);
         e.dataTransfer.setData("text/plain", task.title);
@@ -62,14 +68,21 @@ export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable
         document.body.classList.add("dragging-task");
       } : undefined}
       onDragEnd={draggable ? () => document.body.classList.remove("dragging-task") : undefined}>
-      <Check done={task.done} onToggle={onToggle} label={task.title} priority={task.priority} />
+      {select ? (
+        <button type="button" role="checkbox" aria-checked={select.on} aria-label={`Select ${task.title}`}
+          className={`select-box${select.on ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); select.onToggle(); }}>
+          {select.on && <svg viewBox="0 0 16 16" aria-hidden><path d="M3.5 8.5l3 3 6-7" /></svg>}
+        </button>
+      ) : (
+        <Check done={task.done} onToggle={onToggle} label={task.title} priority={task.priority} />
+      )}
       <div className="task-main">
-        <span className="task-title" onClick={onTitleClick} role={onTitleClick ? "button" : undefined}
-          tabIndex={onTitleClick ? 0 : undefined}
-          onKeyDown={(e) => onTitleClick && e.key === "Enter" && onTitleClick()}>
+        <span className="task-title" role={titleClick ? "button" : undefined} tabIndex={titleClick && !select ? 0 : undefined}
+          onClick={select ? undefined : (e) => onTitleClick?.(e)}
+          onKeyDown={(e) => !select && onTitleClick && e.key === "Enter" && onTitleClick(null)}>
           {task.title}
         </span>
-        {desc && <span className="task-notes" onClick={onTitleClick}>{desc}</span>}
+        {desc && <span className="task-notes" onClick={select ? undefined : (e) => onTitleClick?.(e)}>{desc}</span>}
         {(task.tags.length > 0 || sub) && (
           <span className="task-meta">
             {task.tags.map((g) => <TagChip key={g} tag={g} />)}

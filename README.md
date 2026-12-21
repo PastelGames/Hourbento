@@ -73,7 +73,12 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
 - **On the plan view**, due tasks show up on their day: with a time as a pill on a
   dashed line at that time, without one in the all-day row. Open tasks from past
   days collect on today, in red. Tick them off right there.
-- **Duplicate**: in a block's editor, it saves the block and puts a copy right
+- **Subtasks**: tap a task and use *+ Add a subtask*. The task shows ☑ 2/4; tap
+  it to open the checklist under the task, tick items and add more there. A repeat
+  or a copy gets the same subtasks, unticked.
+- **Select several**: *Select* (or Ctrl/Cmd-click a task), tap tasks, then use the
+  bar at the bottom: Complete, Reopen, set a due date or priority, add or remove a
+  tag, Duplicate or Delete (tap twice). Esc or *Cancel* stops selecting.- **Duplicate**: in a block's editor, it saves the block and puts a copy right
   after it (pushing later blocks along), then opens the copy. In a task's editor, it
   makes an open copy with the same tags, dates, priority, repeat and notes.
 - **Description and link**: tap a task to add them. The link shows under the task

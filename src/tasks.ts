@@ -26,6 +26,8 @@ export type Task = {
   url?: string;
   /** Repeating task: ticking it off makes the next one (see nextDue). */
   repeat?: Repeat;
+  /** A checklist inside the task. */
+  subtasks?: Subtask[];
   /** The next task this one made when it was ticked off (so un-ticking can undo it). */
   spawned?: string;
   /** Deleted tasks stay as a marker so the deletion syncs. */
@@ -33,6 +35,9 @@ export type Task = {
 };
 
 export type Priority = 1 | 2 | 3;
+export type Subtask = { id: string; title: string; done: boolean };
+/** Same subtasks, all unticked (for the next repeat or a copy). */
+const freshSubs = (s?: Subtask[]) => s?.map((x) => ({ ...x, id: newId(), done: false }));
 export type RepeatUnit = "day" | "weekday" | "week" | "month" | "year";
 export type Repeat = { every: number; unit: RepeatUnit };
 
@@ -110,6 +115,7 @@ export function useTasks() {
           ...t, id: newId(), done: false, created: Date.now(),
           due: nextDue(t.due ?? today, t.repeat, today),
         };
+        if (t.subtasks) next.subtasks = freshSubs(t.subtasks);
         delete next.doneAt;
         delete next.spawned;
         put(next);
@@ -139,6 +145,7 @@ export function useTasks() {
       const t = db.read<Task | null>(taskKey(id), null);
       if (!t || t.deleted) return null;
       const copy: Task = { ...t, id: newId(), done: false, created: Date.now() };
+      if (t.subtasks) copy.subtasks = freshSubs(t.subtasks);
       delete copy.doneAt;
       delete copy.spawned;
       put(copy);
@@ -147,7 +154,39 @@ export function useTasks() {
     [put],
   );
 
-  return { tasks, add, update, toggle, remove, duplicate };
+  /** Tick or untick one subtask. */
+  const toggleSub = useCallback(
+    (id: string, subId: string) => {
+      const t = db.read<Task | null>(taskKey(id), null);
+      if (!t?.subtasks) return;
+      put({ ...t, subtasks: t.subtasks.map((x) => (x.id === subId ? { ...x, done: !x.done } : x)) });
+    },
+    [put],
+  );
+
+  const addSub = useCallback(
+    (id: string, title: string) => {
+      const t = db.read<Task | null>(taskKey(id), null);
+      if (!t || t.deleted || !title.trim()) return;
+      put({ ...t, subtasks: [...(t.subtasks ?? []), { id: newId(), title: title.trim(), done: false }] });
+    },
+    [put],
+  );
+
+  /** Change several tasks at once. Return null from `fn` to leave one alone. */
+  const updateMany = useCallback(
+    (ids: string[], fn: (t: Task) => Task | null) => {
+      for (const id of ids) {
+        const t = db.read<Task | null>(taskKey(id), null);
+        if (!t || t.deleted) continue;
+        const n = fn(t);
+        if (n) put(n);
+      }
+    },
+    [put],
+  );
+
+  return { tasks, add, update, toggle, remove, duplicate, toggleSub, addSub, updateMany };
 }
 
 export type TaskApi = ReturnType<typeof useTasks>;
