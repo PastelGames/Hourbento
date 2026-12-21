@@ -991,3 +991,7 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .paste-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paste-more { list-style: none; color: var(--muted); margin-left: -22px; }
 .paste-preview .row.actions { margin-top: 0; }
+
+/* overdue from an earlier day, on today's timeline */
+.due-pill-from { font-weight: 700; }
+.due-group-from { margin-left: auto; padding-left: 8px; font-size: 11.5px; font-weight: 700; color: var(--danger); white-space: nowrap; }

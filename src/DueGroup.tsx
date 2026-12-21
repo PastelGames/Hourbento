@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { fmtTime } from "./store";
-import type { Task } from "./tasks";
+import { dateKey, fmtTime } from "./store";
+import { pastDayLabel, type Task } from "./tasks";
 import { Check } from "./TaskRow";
 
 type Props = {
@@ -24,6 +24,7 @@ export function DueGroup({ tasks, onToggle, time, overdue, late }: Props) {
   // the timed popover is placed against the window, so a narrow week column can't clip it
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const timed = time !== undefined;
+  const today = dateKey(new Date());
 
   // close when tapping elsewhere, or on Esc
   useEffect(() => {
@@ -65,6 +66,7 @@ export function DueGroup({ tasks, onToggle, time, overdue, late }: Props) {
         <div key={t.id} className={`due-group-item${t.done ? " done" : ""}`}>
           <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggle?.(t.id)} />
           <span>{t.title}</span>
+          {timed && !t.done && t.due && t.due < today && <small className="due-group-from">{pastDayLabel(t.due)}</small>}
         </div>
       ))}
     </div>

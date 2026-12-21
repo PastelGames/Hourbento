@@ -3,7 +3,7 @@ import { applyEdit, DEFAULT_BOUNDS, insertBlock, snap, type Block, type EditKind
 import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
-import { blockTasks, byDue, type Task } from "./tasks";
+import { blockTasks, byDue, pastDayLabel, type Task } from "./tasks";
 import { Check, TASK_MIME } from "./TaskRow";
 import { DueGroup } from "./DueGroup";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
@@ -331,18 +331,20 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     };
   });
 
-  // Tasks due on each day: without a time in the all-day row (plus anything
-  // overdue, on today), with a time as a marker on the timeline.
+  // Tasks due on each day: without a time in the all-day row, with a time as a
+  // marker on the timeline. Open tasks from past days move to today as overdue:
+  // the timed ones at their time, the rest in the all-day row.
   const allTasks = Object.values(tasks);
   const due = days.map((day) => {
-    // open tasks from past days move to today (as overdue); past days keep what got done
+    // past days keep what got done
     const on = allTasks.filter((t) => t.due === day.key && (t.done || day.key >= todayKey));
     const overdue = day.key === todayKey ? allTasks.filter((t) => !t.done && t.due && t.due < todayKey) : [];
     const timed = new Map<number, Task[]>();
-    for (const t of on.filter((t) => t.dueTime !== undefined).sort(byDue)) {
+    for (const t of [...on, ...overdue].filter((t) => t.dueTime !== undefined).sort(byDue)) {
       timed.set(t.dueTime!, [...(timed.get(t.dueTime!) ?? []), t]);
     }
-    return { untimed: [...overdue.sort(byDue), ...on.filter((t) => t.dueTime === undefined).sort(byDue)], timed };
+    const untimed = (ts: Task[]) => ts.filter((t) => t.dueTime === undefined).sort(byDue);
+    return { untimed: [...untimed(overdue), ...untimed(on)], timed };
   });
   const anyAllDay = days.some((d) => d.events.some((e) => e.allDay)) || due.some((d) => d.untimed.length > 0);
   const showHead = week || anyAllDay;
@@ -447,16 +449,20 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   <div className="due-mark-pills">
                     {ts.length > 1 ? (
                       <DueGroup tasks={ts} time={time} onToggle={onToggleTask}
-                        late={isToday && time < nowMin} />
-                    ) : ts.map((t) => (
-                      <div key={t.id} title={`${t.title} · due ${fmtTime(time)}`}
-                        className={`due-pill${t.done ? " done" : ""}${!t.done && isToday && time < nowMin ? " overdue" : ""}`}
-                        onPointerDown={(e) => e.stopPropagation()}>
-                        <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
-                        <span className="due-pill-title">{t.title}</span>
-                        <span className="due-pill-time">{fmtTime(time)}</span>
-                      </div>
-                    ))}
+                        late={(isToday && time < nowMin) || ts.some((t) => !t.done && t.due! < day.key)} />
+                    ) : ts.map((t) => {
+                      // from an earlier day: say which
+                      const from = t.due! < day.key ? pastDayLabel(t.due!) : "";
+                      return (
+                        <div key={t.id} title={`${t.title} · due ${from ? `${from} ` : ""}${fmtTime(time)}`}
+                          className={`due-pill${t.done ? " done" : ""}${!t.done && (from || (isToday && time < nowMin)) ? " overdue" : ""}`}
+                          onPointerDown={(e) => e.stopPropagation()}>
+                          <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
+                          <span className="due-pill-title">{t.title}</span>
+                          <span className="due-pill-time">{from && <span className="due-pill-from">{from} </span>}{fmtTime(time)}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}

@@ -259,6 +259,15 @@ export function dueLabel(due: string, now = new Date(), time?: number): { text: 
   return { text: `${r.text} ${fmtTime(time)}`, tone: late ? "overdue" : r.tone };
 }
 
+/** Which earlier day a task was due, briefly: "Yesterday", "Sat" (this past week), "Dec 3". */
+export function pastDayLabel(due: string, now = new Date()): string {
+  const [y, m, d] = due.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  if (due === dateKey(addDays(now, -1))) return "Yesterday";
+  if (due >= dateKey(addDays(now, -6))) return date.toLocaleDateString(undefined, { weekday: "short" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(y === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+
 function dayLabel(due: string, now: Date): { text: string; tone: DueTone } {
   const today = dateKey(now);
   const [y, m, d] = due.split("-").map(Number);

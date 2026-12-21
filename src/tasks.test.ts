@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, dueLabel, nextDue, parseTask, repeatLabel, splitPasted, taskText, type Task } from "./tasks";
+import { allTags, byDue, dueLabel, nextDue, parseTask, pastDayLabel, repeatLabel, splitPasted, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -108,5 +108,15 @@ describe("splitPasted", () => {
 
   it("strips a lettered list marker but not a word", () => {
     expect(splitPasted("a. First\nb) Second\nA great idea")).toEqual(["First", "Second", "A great idea"]);
+  });
+});
+
+describe("pastDayLabel", () => {
+  const now = new Date(2026, 11, 21, 9); // Mon 21 Dec
+  it("says yesterday, the weekday within the past week, or the date", () => {
+    expect(pastDayLabel("2026-12-20", now)).toBe("Yesterday");
+    expect(pastDayLabel("2026-12-19", now)).toBe(new Date(2026, 11, 19).toLocaleDateString(undefined, { weekday: "short" }));
+    expect(pastDayLabel("2026-12-03", now)).toBe(new Date(2026, 11, 3).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+    expect(pastDayLabel("2025-12-03", now)).toContain("2025");
   });
 });
