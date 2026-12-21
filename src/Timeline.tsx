@@ -5,6 +5,7 @@ import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
 import { blockTasks, byDue, type Task } from "./tasks";
 import { Check, TASK_MIME } from "./TaskRow";
+import { DueGroup } from "./DueGroup";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
@@ -376,13 +377,17 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                         {e.title}
                       </button>
                     ))}
-                    {due[i].untimed.map((t) => (
-                      <div key={t.id} title={t.title}
-                        className={`allday-task${t.done ? " done" : ""}${!t.done && t.due! < todayKey ? " overdue" : ""}`}>
-                        <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
-                        <span>{t.title}</span>
-                      </div>
-                    ))}
+                    {/* overdue ones and that day's ones; two or more collapse into "N tasks due" */}
+                    {[due[i].untimed.filter((t) => t.due! < day.key), due[i].untimed.filter((t) => t.due === day.key)].map((group, g) =>
+                      group.length > 1 ? (
+                        <DueGroup key={g ? "day" : "late"} tasks={group} overdue={!g} onToggle={onToggleTask} />
+                      ) : group.map((t) => (
+                        <div key={t.id} title={t.title}
+                          className={`allday-task${t.done ? " done" : ""}${!t.done && t.due! < todayKey ? " overdue" : ""}`}>
+                          <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
+                          <span>{t.title}</span>
+                        </div>
+                      )))}
                   </div>
                 </div>
               );
@@ -440,7 +445,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
               {[...due[i].timed].map(([time, ts]) => (
                 <div key={`due-${time}`} className="due-mark" style={{ top: time * PX_PER_MIN }}>
                   <div className="due-mark-pills">
-                    {ts.map((t) => (
+                    {ts.length > 1 ? (
+                      <DueGroup tasks={ts} time={time} onToggle={onToggleTask}
+                        late={isToday && time < nowMin} />
+                    ) : ts.map((t) => (
                       <div key={t.id} title={`${t.title} · due ${fmtTime(time)}`}
                         className={`due-pill${t.done ? " done" : ""}${!t.done && isToday && time < nowMin ? " overdue" : ""}`}
                         onPointerDown={(e) => e.stopPropagation()}>

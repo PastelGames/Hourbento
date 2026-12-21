@@ -585,6 +585,42 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .week .due-pill { padding: 1px 6px 1px 3px; font-size: 11px; }
 .week .due-pill-time { display: none; }
 
+/* several tasks due at once: "3 tasks due" */
+.due-group { position: relative; min-width: 0; max-width: 100%; pointer-events: auto; }
+.due-group-btn {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; cursor: pointer;
+  border: 1.5px solid var(--accent); background: var(--surface); color: var(--text);
+  font-size: 12px; font-weight: 700; padding: 2px 8px 2px 3px; border-radius: 999px;
+}
+.due-group.timed .due-group-btn { box-shadow: var(--shadow); }
+.due-group.allday .due-group-btn { border-style: dashed; border-color: var(--line-strong); border-radius: var(--block-radius); padding: 3px 8px 3px 4px; }
+.due-group-count {
+  flex: none; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--accent); color: white; font-size: 11px; font-weight: 800;
+}
+.due-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-group-done { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.due-group-caret { font-size: 10px; color: var(--muted); }
+.due-group.overdue .due-group-btn { border-color: var(--p1); color: #c4314b; }
+.due-group.overdue .due-group-count { background: var(--p1); }
+.due-group.done .due-group-btn { opacity: 0.65; }
+.due-group.done .due-group-count { background: #1f8a5b; }
+.due-group-list {
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(120, 40, 70, 0.18);
+}
+.timed-pop .due-group-list { z-index: 30; }
+.due-group.allday .due-group-list { margin-top: 4px; box-shadow: none; }
+.due-group-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.due-group-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-group-item:hover { background: var(--surface-2); }
+.due-group-item .check { width: 16px; height: 16px; border-radius: 4px; }
+.due-group-item .check svg { width: 11px; height: 11px; }
+.due-group-item.done span { text-decoration: line-through; color: var(--muted); }
+.due-mark:has(.due-group.open) { z-index: 9; }
+.week .due-group-btn { font-size: 11px; }
+.week .due-group .due-pill-time, .week .due-group-done { display: none; }
+
 /* subtasks */
 .sub-chip {
   display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 0;
