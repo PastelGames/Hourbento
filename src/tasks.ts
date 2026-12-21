@@ -67,6 +67,26 @@ export function parseTask(text: string): { title: string; tags: string[]; priori
   return priority ? { title, tags, priority } : { title, tags };
 }
 
+// A list marker at the start of a pasted line: "•", "-", "1.", "2)", "a.", "Step 3:", "[ ]", "☐"…
+const MARKER = /^(?:[-–—•◦▪▫●○■□*+>·✓✔☐☑☒]|\[[ xX]?\]|(?:step|schritt|étape|paso)\s*\d+[.:)\-–]?|\(?\d{1,3}[.):\]]|\(?[a-zA-Z][.)](?=\s))\s*/iu;
+
+/**
+ * Pasted text as one task per line: list markers and numbering dropped, blank
+ * lines and lines with no letters or digits skipped. Fewer than two means
+ * "just paste it into the field as usual".
+ */
+export function splitPasted(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\r\n|\r|\n|\u2028|\u2029/)) {
+    let line = raw.trim();
+    // "1. • Do it" or "- [ ] Do it": strip markers one after another
+    for (let i = 0; i < 3 && MARKER.test(line); i++) line = line.replace(MARKER, "").trim();
+    line = line.replace(/\s+/g, " ");
+    if (/[\p{L}\p{N}]/u.test(line)) out.push(line);
+  }
+  return out;
+}
+
 /** Back to editable text: "Email Sam #work #quick" (priority has its own buttons). */
 export const taskText = (t: Pick<Task, "title" | "tags">) => [t.title, ...t.tags.map((g) => `#${g}`)].join(" ").trim();
 
@@ -96,10 +116,10 @@ export function useTasks() {
   const put = useCallback((t: Task) => db.write(taskKey(t.id), t), []);
 
   const add = useCallback(
-    (text: string, extraTags: string[] = [], due?: string, prio?: Priority): Task | null => {
+    (text: string, extraTags: string[] = [], due?: string, prio?: Priority, created = Date.now()): Task | null => {
       const { title, tags, priority } = parseTask(text);
       if (!title) return null;
-      const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created: Date.now() };
+      const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created };
       if (due) t.due = due;
       if (priority ?? prio) t.priority = priority ?? prio;
       put(t);

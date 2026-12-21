@@ -6,11 +6,11 @@ import {
   type Field, type Filter, type FilterApi, type Rule, type SortBy, type ValueKind,
 } from "./filters";
 import {
-  allTags, byDue, dueLabel, parseTask, scheduleIndex, taskText,
+  allTags, byDue, dueLabel, parseTask, scheduleIndex, splitPasted, taskText,
   PRIORITY_LABEL, repeatLabel, UNIT_WORD, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
-import { canImportReminders } from "./appleReminders";
+import { canImportReminders, listTag } from "./appleReminders";
 import { ImportRemindersSheet } from "./ImportRemindersSheet";
 import { normalizeUrl, openUrl } from "./platform";
 import { Check, TagChip, TaskRow } from "./TaskRow";
@@ -480,12 +480,31 @@ function AddTask({ filter, defaultDue, onAdd }: {
   const typed = parseTask(text).priority;
   const shownPrio = typed ?? prio;
   const ok = !!parseTask(text).title;
+  // pasting several lines (copied from a screenshot with Live Text, a recipe, an email…) adds one task each
+  const [pasted, setPasted] = useState<string[] | null>(null);
+  const [listName, setListName] = useState("");
+  const listTagName = listTag(listName.replace(/^#/, ""));
+  const addPasted = () => {
+    if (!pasted) return;
+    const extra = listTagName ? [...filter, listTagName] : filter;
+    // newest first in the list, so give the first line the latest time: they show in pasted order
+    const base = Date.now();
+    pasted.forEach((line, i) => onAdd(line, extra, effectiveDue || undefined, prio, base + pasted.length - i));
+    setPasted(null); setListName(""); setDue(""); setPrio(undefined);
+  };
   return (
+    <>
     <form className="task-add" onSubmit={(e) => {
       e.preventDefault();
       if (onAdd(text, filter, effectiveDue || undefined, prio)) { setText(""); setDue(""); setPrio(undefined); }
     }}>
       <input className="field" value={text} onChange={(e) => setText(e.target.value)} aria-label="New task"
+        onPaste={(e) => {
+          const lines = splitPasted(e.clipboardData.getData("text"));
+          if (lines.length < 2) return; // one line: paste into the field as usual
+          e.preventDefault();
+          setPasted(lines);
+        }}
         placeholder={filter.length ? `New task (gets ${filter.map((g) => "#" + g).join(" ")})` : "New task… #tags, !1 for high priority"} />
       <button type="button" className={`prio-pick${shownPrio ? ` p${shownPrio}` : ""}`}
         title={`Priority: ${shownPrio ? PRIORITY_LABEL[shownPrio] : "none"} (or type !1, !2, !3)`}
@@ -499,6 +518,34 @@ function AddTask({ filter, defaultDue, onAdd }: {
       </label>
       <button type="submit" className="btn primary" disabled={!ok}>Add</button>
     </form>
+    {pasted && (
+      <div className="paste-preview" role="dialog" aria-label={`Add ${pasted.length} tasks`}>
+        <div className="paste-head">
+          <strong>Add {pasted.length} tasks</strong>
+          <label className="paste-tag">
+            <span aria-hidden>#</span>
+            <input className="field" value={listName} placeholder="list name (optional)" aria-label="Tag them with"
+              autoCapitalize="none" onChange={(e) => setListName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPasted(); } }} />
+          </label>
+        </div>
+        <ol className="paste-lines">
+          {pasted.slice(0, 6).map((l, i) => <li key={i}>{l}</li>)}
+          {pasted.length > 6 && <li className="paste-more">and {pasted.length - 6} more</li>}
+        </ol>
+        <p className="hint">
+          {[listTagName && `Tagged #${listTagName}`, filter.length > 0 && `with ${filter.map((g) => "#" + g).join(" ")}`,
+            effectiveDue && `due ${dueLabel(effectiveDue).text.toLowerCase()}`, prio && `${PRIORITY_LABEL[prio].toLowerCase()} priority`]
+            .filter(Boolean).join(", ") || "One task per line, in this order."}
+        </p>
+        <div className="row actions">
+          <span className="spacer" />
+          <button type="button" className="btn ghost small" onClick={() => setPasted(null)}>Cancel</button>
+          <button type="button" className="btn primary small" onClick={addPasted}>Add {pasted.length} tasks</button>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

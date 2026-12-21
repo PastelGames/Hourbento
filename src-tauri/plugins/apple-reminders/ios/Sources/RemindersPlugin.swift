@@ -17,6 +17,18 @@ struct OpenReminder: Encodable {
   var due: String?
   /// Minutes from midnight, when the reminder has a time.
   var dueTime: Int?
+  var repeats: RepeatRule?
+}
+
+/// The reminder's (first) repeat rule.
+struct RepeatRule: Encodable {
+  /// "daily", "weekly", "monthly" or "yearly"
+  let frequency: String
+  let interval: Int
+  /// Weekdays for a weekly rule, 1 = Sunday … 7 = Saturday.
+  var days: [Int]?
+  /// The rule has parts Hourbento can't express: days of the month, "2nd Monday", an end…
+  var specific: Bool
 }
 
 struct FetchResponse: Encodable {
@@ -70,10 +82,36 @@ class RemindersPlugin: Plugin {
             item.due = Self.dayKey(c.year, c.month, c.day)
           }
         }
+        if let rule = r.recurrenceRules?.first { item.repeats = Self.repeatRule(rule) }
         return item
       }
       invoke.resolve(FetchResponse(reminders: items))
     }
+  }
+
+  private static func repeatRule(_ rule: EKRecurrenceRule) -> RepeatRule {
+    let frequency: String
+    switch rule.frequency {
+    case .daily: frequency = "daily"
+    case .weekly: frequency = "weekly"
+    case .monthly: frequency = "monthly"
+    case .yearly: frequency = "yearly"
+    @unknown default: frequency = "daily"
+    }
+    let weekdays = rule.daysOfTheWeek ?? []
+    let specific = rule.recurrenceEnd != nil
+      || weekdays.contains { $0.weekNumber != 0 }
+      || !(rule.daysOfTheMonth ?? []).isEmpty
+      || !(rule.monthsOfTheYear ?? []).isEmpty
+      || !(rule.weeksOfTheYear ?? []).isEmpty
+      || !(rule.daysOfTheYear ?? []).isEmpty
+      || !(rule.setPositions ?? []).isEmpty
+      || (rule.frequency != .weekly && !weekdays.isEmpty)
+    var out = RepeatRule(frequency: frequency, interval: max(1, rule.interval), specific: specific)
+    if rule.frequency == .weekly && !weekdays.isEmpty {
+      out.days = weekdays.map { $0.dayOfTheWeek.rawValue }.sorted()
+    }
+    return out
   }
 
   private static func dayKey(_ y: Int?, _ m: Int?, _ d: Int?) -> String? {

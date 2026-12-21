@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type AppleReminder, fetchOpenReminders, summarize, toTasks } from "./appleReminders";
+import { addMissingRepeats, type AppleReminder, fetchOpenReminders, plan, summarize } from "./appleReminders";
 import type { TaskApi } from "./tasks";
 
 type Props = { api: TaskApi; onClose: () => void };
@@ -8,7 +8,7 @@ type State =
   | { step: "loading" }
   | { step: "error"; message: string }
   | { step: "pick"; reminders: AppleReminder[] }
-  | { step: "done"; count: number };
+  | { step: "done"; count: number; repaired: number; simplified: string[] };
 
 /** Copy open reminders from Apple Reminders into tasks, one list = one #tag. */
 export function ImportRemindersSheet({ api, onClose }: Props) {
@@ -38,14 +38,16 @@ export function ImportRemindersSheet({ api, onClose }: Props) {
   }, [onClose]);
 
   const summary = state.step === "pick" ? summarize(state.reminders, tasks) : [];
-  const count = state.step === "pick" ? toTasks(state.reminders, lists, tasks).length : 0;
+  const count = state.step === "pick" ? plan(state.reminders, lists, tasks).tasks.length : 0;
+  // imported before repeats came across: give them their repeat now
+  const repairs = state.step === "pick" ? addMissingRepeats(state.reminders, tasks) : [];
   const flip = (list: string) => setLists((s) => { const n = new Set(s); if (n.has(list)) n.delete(list); else n.add(list); return n; });
 
   const run = () => {
     if (state.step !== "pick") return;
-    const fresh = toTasks(state.reminders, lists, tasks);
-    for (const t of fresh) api.update(t);
-    setState({ step: "done", count: fresh.length });
+    const { tasks: fresh, simplified } = plan(state.reminders, lists, tasks);
+    for (const t of [...fresh, ...repairs]) api.update(t);
+    setState({ step: "done", count: fresh.length, repaired: repairs.length, simplified });
   };
 
   return (
@@ -83,15 +85,28 @@ export function ImportRemindersSheet({ api, onClose }: Props) {
             </>)}
 
         {state.step === "done" && (
-          <p className="hint">{state.count === 0 ? "Nothing new to import." : `Imported ${state.count} ${state.count === 1 ? "task" : "tasks"}.`}</p>
+          <>
+            <p className="hint">
+              {state.count === 0 ? "Nothing new to import." : `Imported ${state.count} ${state.count === 1 ? "task" : "tasks"}.`}
+              {state.repaired > 0 && ` Added repeats to ${state.repaired} ${state.repaired === 1 ? "task" : "tasks"} you imported before.`}
+            </p>
+            {state.simplified.length > 0 && (
+              <p className="hint remind-warn">
+                Hourbento can't repeat these exactly as Reminders does (like "Tue and Thu", "the 2nd Monday" or an end
+                date), so they got the nearest repeat. Check them: {state.simplified.join(", ")}.
+              </p>
+            )}
+          </>
         )}
 
         <div className="row actions">
           <span className="spacer" />
-          {state.step === "pick" && count > 0
+          {state.step === "pick" && (count > 0 || repairs.length > 0)
             ? <>
                 <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-                <button type="button" className="btn primary" onClick={run}>Import {count} {count === 1 ? "task" : "tasks"}</button>
+                <button type="button" className="btn primary" onClick={run}>
+                  {count > 0 ? `Import ${count} ${count === 1 ? "task" : "tasks"}` : `Add ${repairs.length} ${repairs.length === 1 ? "repeat" : "repeats"}`}
+                </button>
               </>
             : <button type="button" className="btn primary" onClick={onClose}>Done</button>}
         </div>
