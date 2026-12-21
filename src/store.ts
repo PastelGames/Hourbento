@@ -78,6 +78,30 @@ export function useView() {
   return [view, setView] as const;
 }
 
+/** What's on screen: the time blocks, the tasks, or both side by side. Per device. */
+export type Panes = "plan" | "tasks" | "both";
+export function usePanes() {
+  const [panes, setState] = useState<Panes>(() => (localStorage.getItem("planner:panes") as Panes) || "plan");
+  const set = (p: Panes) => {
+    setState(p);
+    localStorage.setItem("planner:panes", p);
+  };
+  return [panes, set] as const;
+}
+
+/** True while the window is at least this wide. */
+export function useWide(px: number) {
+  const q = `(min-width: ${px}px)`;
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setWide(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, [q]);
+  return wide;
+}
+
 export function useMode() {
   const [mode, setModeState] = useState<Mode>(() => (localStorage.getItem("planner:mode") as Mode) || "push");
   const setMode = (m: Mode) => {

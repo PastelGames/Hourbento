@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, parseTask, taskText, type Task } from "./tasks";
+import { allTags, byDue, dueLabel, parseTask, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -22,5 +22,20 @@ describe("tasks", () => {
   it("syncs task keys", () => {
     expect(isSyncedKey("task-abc123")).toBe(true);
     expect(isSyncedKey("task-")).toBe(false);
+  });
+});
+
+describe("due dates", () => {
+  const now = new Date(2026, 11, 21, 10); // Mon Dec 21
+  it("labels relative to today", () => {
+    expect(dueLabel("2026-12-21", now)).toEqual({ text: "Today", tone: "today" });
+    expect(dueLabel("2026-12-22", now)).toEqual({ text: "Tomorrow", tone: "soon" });
+    expect(dueLabel("2026-12-19", now).tone).toBe("overdue");
+    expect(dueLabel("2026-12-30", now).tone).toBe("later");
+  });
+  it("sorts by due date, undated last", () => {
+    const mk = (id: string, due?: string, created = 0): Task => ({ id, title: id, tags: [], done: false, created, due });
+    const order = [mk("none", undefined, 5), mk("late", "2026-12-30"), mk("soon", "2026-12-22"), mk("none2", undefined, 9)].sort(byDue);
+    expect(order.map((t) => t.id)).toEqual(["soon", "late", "none2", "none"]);
   });
 });

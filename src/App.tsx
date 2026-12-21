@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { Block, Mode } from "./engine";
 import { Editor } from "./Editor";
-import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, useView } from "./store";
+import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useView, useWide, type Panes } from "./store";
 import { Timeline, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
@@ -12,8 +12,8 @@ import { applyTemplate, captureWeek, tplKey } from "./template";
 import { WeekTemplate, weekOf } from "./WeekTemplate";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
-import { useTasks } from "./tasks";
-import { TaskList } from "./TaskList";
+import { usePinnedTags, useTasks } from "./tasks";
+import { TasksView } from "./TasksView";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -63,8 +63,13 @@ export default function App() {
   const closeAccount = useCallback(() => setShowAccount(false), []);
 
   const tasks = useTasks();
-  const [showTasks, setShowTasks] = useState(false);
-  const closeTasks = useCallback(() => setShowTasks(false), []);
+  const pins = usePinnedTags();
+  const [panesPref, setPanes] = usePanes();
+  const canSplit = useWide(960);
+  // side by side needs room; on a narrow window "both" shows the time blocks
+  const panes: Panes = editingTpl ? "plan" : panesPref === "both" && !canSplit ? "plan" : panesPref;
+  const showPlan = panes !== "tasks";
+  const showTaskPane = panes !== "plan";
 
   const palettes = usePalettes();
   const [showPalettes, setShowPalettes] = useState(false);
@@ -88,7 +93,11 @@ export default function App() {
   const tplDates = weekOf(startOfWeek(date));
   const tplWeek = weekTitle(tplDates[0], tplDates[6]).sub;
 
-  const title = editingTpl
+  const openTasks = Object.values(tasks.tasks).filter((t) => !t.done);
+  const dueToday = openTasks.filter((t) => t.due && t.due <= todayKey).length;
+  const title = panes === "tasks"
+    ? { main: "Tasks", sub: `${openTasks.length} open${dueToday ? ` · ${dueToday} due today` : ""}` }
+    : editingTpl
     ? { main: "Default week", sub: "Your usual week, ready to drop into any week" }
     : week
     ? weekTitle(first, addDays(first, 6))
@@ -97,7 +106,7 @@ export default function App() {
 
   return (
     <PaletteContext.Provider value={palettes.active}>
-    <div className={`app${week ? " wide" : ""}${editingTpl ? " tpl-mode" : ""}`}>
+    <div className={`app${week || panes === "both" ? " wide" : ""}${editingTpl ? " tpl-mode" : ""} panes-${panes}`}>
       <header className="bar">
         <div className="brand">
           <span className="logo">🌸</span>
@@ -110,12 +119,13 @@ export default function App() {
           {editingTpl ? (
             <button className="chip on" onClick={() => { setEditingTpl(false); setShowTpl(true); }}>Done editing</button>
           ) : (<>
+          {showPlan && <>
           <button className="icon-btn" aria-label={week ? "Previous week" : "Previous day"} onClick={() => go(-1)}>‹</button>
           <button className={`chip${inView ? " on" : ""}`} onClick={() => setDate(new Date())}>Today</button>
           <button className="icon-btn" aria-label={week ? "Next week" : "Next day"} onClick={() => go(1)}>›</button>
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
-          <button className="icon-btn" aria-label="Tasks" title="Tasks" onClick={() => setShowTasks(true)}>✅</button>
           <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
+          </>}
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
           {account.configured && (
             <button className="icon-btn sync-btn" aria-label={`Sync: ${statusText(account.status)}`}
@@ -125,7 +135,15 @@ export default function App() {
           )}
           </>)}
         </nav>
-        {!editingTpl && <div className="seg view-seg" role="radiogroup" aria-label="View">
+        {!editingTpl && <div className="seg pane-seg" role="radiogroup" aria-label="Show">
+          {([["plan", "Plan"], ["tasks", "Tasks"], ...(canSplit ? [["both", "Both"]] : [])] as [Panes, string][]).map(([p, label]) => (
+            <button key={p} role="radio" aria-checked={panes === p} className={panes === p ? "on" : ""}
+              title={p === "both" ? "Time blocks and tasks side by side" : undefined} onClick={() => setPanes(p)}>
+              {label}
+            </button>
+          ))}
+        </div>}
+        {!editingTpl && showPlan && <div className="seg view-seg" role="radiogroup" aria-label="View">
           {(["day", "week"] as const).map((v) => (
             <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""}
               onClick={() => setView(v)}>
@@ -133,26 +151,34 @@ export default function App() {
             </button>
           ))}
         </div>}
-        <div className="seg mode-seg" role="radiogroup" aria-label="Drag mode">
+        {showPlan && <div className="seg mode-seg" role="radiogroup" aria-label="Drag mode">
           {MODES.map((m) => (
             <button key={m.id} role="radio" aria-checked={mode === m.id} title={m.hint}
               className={mode === m.id ? "on" : ""} onClick={() => setMode(m.id)}>
               {m.label}
             </button>
           ))}
-        </div>
+        </div>}
       </header>
 
-      <main className="card">
+      <div className="panes">
+      {showPlan && <main className="card">
         <Timeline days={days} mode={mode} week={week}
           onChange={store.setDays}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
           tasks={tasks.tasks} onToggleTask={tasks.toggle}
           onPickDay={editingTpl ? undefined : (d) => { setDate(d); setView("day"); }} />
-      </main>
+      </main>}
+      {showTaskPane && (
+        <aside className="card tasks-pane" aria-label="Tasks">
+          <TasksView api={tasks} pins={pins}
+            onOpenDay={(d) => { setDate(d); setView("day"); if (panes === "tasks") setPanes("plan"); }} />
+        </aside>
+      )}
+      </div>
 
-      <button className="fab" aria-label="Add block" onClick={addNow}>+</button>
+      {showPlan && <button className="fab" aria-label="Add block" onClick={addNow}>+</button>}
 
       {open && openBlock && (
         <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close}
@@ -162,7 +188,6 @@ export default function App() {
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
       {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
-      {showTasks && <TaskList api={tasks} onClose={closeTasks} onOpenDay={(d) => { setDate(d); setView("day"); }} />}
       {showAccount && <Account account={account} onClose={closeAccount} />}
       {showTpl && (
         <WeekTemplate get={store.get} dates={tplDates} weekLabel={tplWeek} onClose={closeTpl}

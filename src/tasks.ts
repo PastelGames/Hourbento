@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
-import { newId } from "./store";
+import { addDays, dateKey, newId } from "./store";
 
 export type Task = {
   id: string;
@@ -15,6 +15,8 @@ export type Task = {
   tags: string[];
   created: number;
   doneAt?: number;
+  /** Due date as a day key, "2026-12-28". */
+  due?: string;
   /** Deleted tasks stay as a marker so the deletion syncs. */
   deleted?: true;
 };
@@ -64,10 +66,11 @@ export function useTasks() {
   const put = useCallback((t: Task) => db.write(taskKey(t.id), t), []);
 
   const add = useCallback(
-    (text: string, extraTags: string[] = []): Task | null => {
+    (text: string, extraTags: string[] = [], due?: string): Task | null => {
       const { title, tags } = parseTask(text);
       if (!title) return null;
       const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created: Date.now() };
+      if (due) t.due = due;
       put(t);
       return t;
     },
@@ -121,3 +124,69 @@ export function scheduleIndex(): Map<string, { day: string; title: string; start
   for (const list of out.values()) list.sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
   return out;
 }
+
+// ---------- due dates ----------
+
+export type DueTone = "overdue" | "today" | "soon" | "later";
+
+/** "Today", "Tomorrow", "Wed", "Jan 4", "Overdue · Dec 18". */
+export function dueLabel(due: string, now = new Date()): { text: string; tone: DueTone } {
+  const today = dateKey(now);
+  const [y, m, d] = due.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const short = date.toLocaleDateString(undefined, {
+    month: "short", day: "numeric", ...(y === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+  if (due < today) return { text: `Overdue · ${short}`, tone: "overdue" };
+  if (due === today) return { text: "Today", tone: "today" };
+  if (due === dateKey(addDays(now, 1))) return { text: "Tomorrow", tone: "soon" };
+  if (due <= dateKey(addDays(now, 6))) return { text: date.toLocaleDateString(undefined, { weekday: "short" }), tone: "soon" };
+  return { text: short, tone: "later" };
+}
+
+/** Open tasks first by due date (undated last), then newest first. */
+export function byDue(a: Task, b: Task) {
+  if (a.due !== b.due) return !a.due ? 1 : !b.due ? -1 : a.due < b.due ? -1 : 1;
+  return b.created - a.created;
+}
+
+// ---------- pinned tags ----------
+
+type TagPrefs = { pinned: string[] };
+
+/** Pinned tags, in the order they were pinned. Synced ("tags" key). */
+export function usePinnedTags() {
+  const [pinned, setPinned] = useState<string[]>(() => db.read<TagPrefs>("tags", { pinned: [] }).pinned);
+  useEffect(
+    () =>
+      db.subscribe((keys) => {
+        if (keys.includes("tags")) setPinned(db.read<TagPrefs>("tags", { pinned: [] }).pinned);
+      }),
+    [],
+  );
+  const save = useCallback((next: string[]) => {
+    setPinned(next);
+    db.write("tags", { pinned: next });
+  }, []);
+  const toggle = useCallback(
+    (tag: string) => {
+      const cur = db.read<TagPrefs>("tags", { pinned: [] }).pinned;
+      save(cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag]);
+    },
+    [save],
+  );
+  const move = useCallback(
+    (tag: string, by: -1 | 1) => {
+      const cur = [...db.read<TagPrefs>("tags", { pinned: [] }).pinned];
+      const i = cur.indexOf(tag);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= cur.length) return;
+      [cur[i], cur[j]] = [cur[j], cur[i]];
+      save(cur);
+    },
+    [save],
+  );
+  return { pinned, toggle, move };
+}
+
+export type PinApi = ReturnType<typeof usePinnedTags>;

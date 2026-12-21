@@ -58,15 +58,20 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
 
 ### Tasks
 
-- ✅ opens the task list. Type a task with `#tags` in it ("Email Sam #work");
-  tags are the only way tasks are organised. Tap tags to filter (several narrow it
-  down); a new task gets the tags you're filtering by. Tap a task to rename it or
-  change its tags.
+- **Plan / Tasks / Both** at the top switches between the time blocks, the tasks,
+  or both side by side (Both needs a window at least 960px wide).
+- Type a task with `#tags` in it ("Email Sam #work"); tags are the only way tasks
+  are organised. The sidebar has **All tasks**, **Today** (due today or overdue)
+  and **Upcoming** (everything with a due date, by day), then your tags. Tap tags
+  to filter; a new task gets the tags you're filtering by.
+- **Pin** a tag (📌, or *Pin tags* on a phone) to put it at the top of the sidebar
+  and give it its own section in All tasks. ↑ ↓ reorder pinned tags. Pins sync.
+- **Due dates**: the 📅 button next to the new-task field, or tap a task to change
+  its text, tags and due date.
 - A block can have tasks, but doesn't have to: in the block's editor, type to find
   an open task or press Enter to make a new one. Tick them off right on the block
-  (it shows *done/total* next to the time). ✕ in the editor takes a task off the
-  block without deleting it.
-- The task list shows where each task is planned; tap it to jump to that day.
+  (it shows *done/total* next to the time). The task list shows where each task is
+  planned; tap it to jump to that day.
 - Tasks aren't part of the default week, since they're one-offs.
 
 ## Sync
