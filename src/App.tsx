@@ -6,6 +6,8 @@ import { Timeline, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
+import { PaletteContext, usePalettes } from "./palette";
+import { Palettes } from "./Palettes";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -46,6 +48,10 @@ export default function App() {
   const closeCals = useCallback(() => setShowCals(false), []);
   const closeEvent = useCallback(() => setOpenEvent(null), []);
 
+  const palettes = usePalettes();
+  const [showPalettes, setShowPalettes] = useState(false);
+  const closePalettes = useCallback(() => setShowPalettes(false), []);
+
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
 
@@ -55,7 +61,7 @@ export default function App() {
     const key = dateKey(target);
     const now = new Date();
     const start = key === todayKey ? Math.min(23 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15) : 9 * 60;
-    const b: Block = { id: newId(), title: "", start, end: Math.min(24 * 60, start + 60), color: "pink" };
+    const b: Block = { id: newId(), title: "", start, end: Math.min(24 * 60, start + 60), color: "0" };
     store.setDays({ [key]: [...store.get(key), b] });
     setOpen({ key, id: b.id });
   };
@@ -66,6 +72,7 @@ export default function App() {
         sub: date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) };
 
   return (
+    <PaletteContext.Provider value={palettes.active}>
     <div className={`app${week ? " wide" : ""}`}>
       <header className="bar">
         <div className="brand">
@@ -80,6 +87,7 @@ export default function App() {
           <button className={`chip${inView ? " on" : ""}`} onClick={() => setDate(new Date())}>Today</button>
           <button className="icon-btn" aria-label={week ? "Next week" : "Next day"} onClick={() => go(1)}>›</button>
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
+          <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
         </nav>
         <div className="seg view-seg" role="radiogroup" aria-label="View">
           {(["day", "week"] as const).map((v) => (
@@ -116,7 +124,9 @@ export default function App() {
       )}
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
+      {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
     </div>
+    </PaletteContext.Provider>
   );
 }
 

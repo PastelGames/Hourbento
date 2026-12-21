@@ -12,21 +12,6 @@
   --shadow: 0 1px 2px rgba(150, 60, 90, 0.08), 0 4px 14px rgba(150, 60, 90, 0.08);
   --radius: 22px;
 
-  /* Light tints, used for read-only calendar events. */
-  --pink-bg: #ffe0ea; --pink-fg: #9c2f58;
-  --peach-bg: #ffe6d6; --peach-fg: #9a4a1d;
-  --lemon-bg: #fff3c4; --lemon-fg: #806300;
-  --mint-bg: #d9f5e6; --mint-fg: #1f6b45;
-  --sky-bg: #dcecff; --sky-fg: #1f4f8f;
-  --lavender-bg: #ece2ff; --lavender-fg: #5332a0;
-
-  /* Solid block fills (Google Calendar style) and the text colour on them. */
-  --pink-solid: #e0577f; --pink-ink: #ffffff;
-  --peach-solid: #ef8546; --peach-ink: #ffffff;
-  --lemon-solid: #f4c430; --lemon-ink: #3d3000;
-  --mint-solid: #2fa86e; --mint-ink: #ffffff;
-  --sky-solid: #4285f4; --sky-ink: #ffffff;
-  --lavender-solid: #8a63e8; --lavender-ink: #ffffff;
   --block-radius: 6px;
 
   font-family: "Google Sans", "Product Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system,
@@ -43,12 +28,6 @@
     --line: #3d2d34; --line-strong: #4d3841;
     --text: #f6e7ed; --muted: #b394a1; --accent: #ff8db4; --accent-soft: #5a2b3d;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
-    --pink-bg: #5a2b3d; --pink-fg: #ffd3e2;
-    --peach-bg: #5a3726; --peach-fg: #ffdcc7;
-    --lemon-bg: #4f4419; --lemon-fg: #fff0b3;
-    --mint-bg: #1f4a36; --mint-fg: #c9f3dc;
-    --sky-bg: #1f3a5c; --sky-fg: #d2e6ff;
-    --lavender-bg: #3b2d63; --lavender-fg: #e4d8ff;
   }
 }
 
@@ -276,12 +255,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 /* colours */
-.c-pink { --c-bg: var(--pink-bg); --c-fg: var(--pink-fg); --c-bar: var(--pink-solid); --c-solid: var(--pink-solid); --c-ink: var(--pink-ink); }
-.c-peach { --c-bg: var(--peach-bg); --c-fg: var(--peach-fg); --c-bar: var(--peach-solid); --c-solid: var(--peach-solid); --c-ink: var(--peach-ink); }
-.c-lemon { --c-bg: var(--lemon-bg); --c-fg: var(--lemon-fg); --c-bar: var(--lemon-solid); --c-solid: var(--lemon-solid); --c-ink: var(--lemon-ink); }
-.c-mint { --c-bg: var(--mint-bg); --c-fg: var(--mint-fg); --c-bar: var(--mint-solid); --c-solid: var(--mint-solid); --c-ink: var(--mint-ink); }
-.c-sky { --c-bg: var(--sky-bg); --c-fg: var(--sky-fg); --c-bar: var(--sky-solid); --c-solid: var(--sky-solid); --c-ink: var(--sky-ink); }
-.c-lavender { --c-bg: var(--lavender-bg); --c-fg: var(--lavender-fg); --c-bar: var(--lavender-solid); --c-solid: var(--lavender-solid); --c-ink: var(--lavender-ink); }
+/* Elements get --c-solid / --c-ink inline (from the palette, see palette.ts).
+   The light tint and tinted text for calendar events are mixed from it, so
+   any custom colour works in light and dark mode. */
+.block, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip {
+  --c-bar: var(--c-solid, #888);
+  --c-bg: color-mix(in srgb, var(--c-solid, #888) 18%, var(--surface));
+  --c-fg: color-mix(in srgb, var(--c-solid, #888) 60%, var(--text));
+}
 
 /* ---------- FAB ---------- */
 .fab {
@@ -372,7 +353,48 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font: inherit; text-align: left; overflow-wrap: anywhere;
 }
 
-.swatches { display: flex; gap: 10px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* custom colour: a rainbow swatch with the system colour picker on top */
+.swatch.custom {
+  position: relative; cursor: pointer; overflow: hidden;
+  background: conic-gradient(#ff5f6d, #ffc93c, #56c2b3, #3a86ff, #9b5de5, #ff5f6d);
+}
+.swatch.custom.on { background: var(--c-solid); }
+.swatch.custom input, .pal-color input {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0;
+}
+
+.pal-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.pal-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 4px; border-radius: 14px;
+  border: 1.5px solid transparent;
+}
+.pal-row.on { border-color: var(--accent); background: var(--surface-2); }
+.pal-pick {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  border: 0; background: transparent; padding: 4px 8px; text-align: left;
+}
+.pal-name { font-weight: 600; font-size: 14px; }
+.pal-check { color: var(--accent); }
+.pal-strip { display: flex; width: 100%; height: 18px; border-radius: 5px; overflow: hidden; }
+.pal-strip span { flex: 1; }
+
+.pal-edit { display: flex; flex-wrap: wrap; gap: 10px; }
+.pal-chip { position: relative; }
+.pal-color {
+  position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 10px;
+  font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.pal-remove {
+  position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%;
+  border: 0; padding: 0; font-size: 10px; line-height: 1; background: var(--surface); color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.pal-add {
+  width: 52px; height: 52px; border-radius: 10px; border: 1.5px dashed var(--line-strong);
+  background: transparent; font-size: 24px; color: var(--muted);
+}
 .swatch {
   width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent;
   background: var(--c-bar); transition: transform 0.12s;

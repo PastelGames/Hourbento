@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { colorVars, usePalette } from "./palette";
 import { openUrl } from "./platform";
 import type { DayEvent } from "./Timeline";
 
@@ -21,6 +22,7 @@ function Linkified({ text }: { text: string }) {
 }
 
 export function EventSheet({ event, onClose }: { event: DayEvent; onClose: () => void }) {
+  const palette = usePalette();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -33,7 +35,7 @@ export function EventSheet({ event, onClose }: { event: DayEvent; onClose: () =>
 
   return (
     <div className="scrim" onPointerDown={onClose}>
-      <div className={`sheet c-${event.color}`} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="sheet" style={colorVars(event.color, palette)} onPointerDown={(e) => e.stopPropagation()}>
         <div className="sheet-grip" />
         <div className="event-head">
           <span className="cal-dot" />

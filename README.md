@@ -27,7 +27,7 @@ npm run build   # static build in dist/
 - **Edit / delete**: tap a block. Each block can have notes and a link; the 🔗
   button on the block opens the link in your browser.
 - **Calendars** (📅 in the top bar): add a calendar's ICS link and its events show
-  up read-only (striped, dashed outline). Tap one for details. Feeds refresh every
+  up read-only (light tint with a coloured edge). Tap one for details. Feeds refresh every
   15 minutes and the last copy is kept for offline use. In Push and Shrink modes,
   calendar events act as walls: blocks pushed into one jump past it (or shrink to
   start after it). The block you're dragging can still be dropped on top of an event,
@@ -35,6 +35,11 @@ npm run build   # static build in dist/
   - Google: Calendar settings → your calendar → *Secret address in iCal format*
   - iCloud: share the calendar → *Public Calendar* → copy the `webcal://` link
   - Outlook: Settings → Calendar → Shared calendars → *Publish a calendar* → ICS link
+- **Colours** (🎨 in the top bar): pick a palette (Classic, Pastel, Sunset, Ocean,
+  Earth) or make your own: *Copy* a built-in one or *New palette*, then tap a colour
+  to change it, add up to 12, or remove some. Blocks that use a palette colour follow
+  the palette when you switch; the rainbow swatch in a block's editor sets a custom
+  colour that stays put. Text on a block turns dark automatically on light colours.
 - **Modes** (top right):
   - **Push**: blocks in the way slide along, cascading.
   - **Shrink**: blocks in the way get shorter, then slide once they hit 15 min.
@@ -49,6 +54,8 @@ Data is saved per day in the browser's localStorage.
 - `src/Timeline.tsx`: the day grid and pointer handling (mouse, pen, touch)
 - `src/Editor.tsx`: edit sheet
 - `src/store.ts`: persistence helpers
+- `src/palette.ts`: palettes and colour resolution (tested in `src/palette.test.ts`);
+  `src/Palettes.tsx` and `src/ColorPicker.tsx` are the UI
 - `src/calendar.ts`: ICS fetching and parsing, recurring events (tested in `src/calendar.test.ts`)
 - `src/platform.ts`: browser vs. Tauri differences (opening links, cross-site fetch).
   In `npm run dev` feeds go through a localhost-only proxy in `vite.config.ts`;

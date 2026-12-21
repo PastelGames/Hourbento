@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Block } from "./engine";
 import { normalizeUrl, openUrl } from "./platform";
-import { COLORS } from "./store";
+import { ColorPicker } from "./ColorPicker";
 
 type Props = {
   block: Block;
@@ -66,13 +66,7 @@ export function Editor({ block, onSave, onDelete, onClose }: Props) {
             </button>
           )}
         </div>
-        <div className="swatches">
-          {COLORS.map((c) => (
-            <button type="button" key={c} aria-label={c}
-              className={`swatch c-${c}${draft.color === c ? " on" : ""}`}
-              onClick={() => setDraft({ ...draft, color: c })} />
-          ))}
-        </div>
+        <ColorPicker value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
         <div className="row actions">
           <button type="button" className="btn ghost danger" onClick={onDelete}>Delete</button>
           <span className="spacer" />

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { applyEdit, DEFAULT_BOUNDS, insertBlock, snap, type Block, type EditKind, type Mode, type Wall } from "./engine";
 import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
-import { COLORS, dateKey, fmtTime, newId, type DayUpdates } from "./store";
+import { colorVars, usePalette, type Palette } from "./palette";
+import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
 
@@ -90,6 +91,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const [preview, setPreview] = useState<DayUpdates | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const palette = usePalette();
 
   const todayKey = dateKey(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -143,7 +145,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       const b = snap(y / PX_PER_MIN, SNAP);
       const start = clamp(Math.min(a, b), 0, 24 * 60 - SNAP);
       const end = clamp(Math.max(a, b, start + SNAP), SNAP, 24 * 60);
-      const draft: Block = { id: d.id, title: "", start, end, color: pickColor(origin.blocks) };
+      const draft: Block = { id: d.id, title: "", start, end, color: pickColor(origin.blocks, palette) };
       setPreview({ [origin.key]: [...origin.blocks, draft] });
       return;
     }
@@ -283,7 +285,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
         if (!d.moved) {
           // a click: make a one-hour block at that slot
           const start = clamp(Math.floor(d.startContentY / PX_PER_MIN / 30) * 30, 0, 23 * 60);
-          const b: Block = { id: d.id, title: "", start, end: start + 60, color: pickColor(origin.blocks) };
+          const b: Block = { id: d.id, title: "", start, end: start + 60, color: pickColor(origin.blocks, palette) };
           next = { [origin.key]: [...origin.blocks, b] };
         }
         onChange(next);
@@ -344,7 +346,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   )}
                   <div className="allday-items">
                     {day.events.filter((e) => e.allDay).map((e) => (
-                      <button key={e.id} className={`allday-chip c-${e.color}`} title={`${e.title} · ${e.calendar}`}
+                      <button key={e.id} className="allday-chip" style={colorVars(e.color, palette)}
+                        title={`${e.title} · ${e.calendar}`}
                         onClick={() => onOpenEvent(e)}>
                         {e.title}
                       </button>
@@ -381,8 +384,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const l = layout.get(id) ?? { lane: 0, of: 1 };
                 const h = (end - start) * PX_PER_MIN;
                 return (
-                  <div key={id} className={`event c-${ev.color}${h < 34 ? " tiny" : ""}`}
+                  <div key={id} className={`event${h < 34 ? " tiny" : ""}`}
                     style={{
+                      ...colorVars(ev.color, palette),
                       top: start * PX_PER_MIN,
                       height: h,
                       left: `${(l.lane / l.of) * 100}%`,
@@ -406,8 +410,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const active = b.id === activeId;
                 return (
                   <div key={b.id}
-                    className={`block c-${b.color}${active ? " active" : ""}${h < 34 ? " tiny" : ""}`}
+                    className={`block${active ? " active" : ""}${h < 34 ? " tiny" : ""}`}
                     style={{
+                      ...colorVars(b.color, palette),
                       top: b.start * PX_PER_MIN,
                       height: h,
                       left: `${(l.lane / l.of) * 100}%`,
@@ -443,6 +448,7 @@ const fmtClock = (d: Date) => fmtTime(d.getHours() * 60 + d.getMinutes());
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-function pickColor(existing: Block[]) {
-  return COLORS[existing.length % COLORS.length];
+/** Next palette slot, cycling with the number of blocks already in the day. */
+function pickColor(existing: Block[], palette: Palette) {
+  return String(existing.length % palette.colors.length);
 }

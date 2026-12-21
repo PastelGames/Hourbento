@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import type { CalendarSource, useCalendars } from "./calendar";
-import { COLORS, newId } from "./store";
+import { ColorPicker } from "./ColorPicker";
+import { colorVars, usePalette } from "./palette";
+import { newId } from "./store";
 
 type Props = ReturnType<typeof useCalendars> & { onClose: () => void };
 
 export function Calendars({ sources, setSources, feeds, refreshOne, onClose }: Props) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
-  const [color, setColor] = useState<string>("sky");
+  const [color, setColor] = useState<string>("4");
+  const palette = usePalette();
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -40,7 +43,7 @@ export function Calendars({ sources, setSources, feeds, refreshOne, onClose }: P
               const f = feeds[s.id];
               const status = f?.loading ? "Updating…" : f?.error ? `Couldn't load: ${f.error}` : f?.feed ? "Synced" : "";
               return (
-                <li key={s.id} className={`cal-item c-${s.color}`}>
+                <li key={s.id} className="cal-item" style={colorVars(s.color, palette)}>
                   <span className="cal-dot" />
                   <div className="cal-meta">
                     <span className="cal-name">{s.name}</span>
@@ -59,12 +62,7 @@ export function Calendars({ sources, setSources, feeds, refreshOne, onClose }: P
           <input className="field" placeholder="Name (e.g. Work)" value={name} onChange={(e) => setName(e.target.value)} />
           <input className="field" type="url" inputMode="url" placeholder="https://… or webcal://… .ics link"
             value={url} onChange={(e) => setUrl(e.target.value)} />
-          <div className="swatches">
-            {COLORS.map((c) => (
-              <button type="button" key={c} aria-label={c}
-                className={`swatch c-${c}${color === c ? " on" : ""}`} onClick={() => setColor(c)} />
-            ))}
-          </div>
+          <ColorPicker value={color} onChange={setColor} />
           <div className="row actions">
             <span className="spacer" />
             <button type="button" className="btn ghost" onClick={onClose}>Done</button>

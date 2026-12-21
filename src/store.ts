@@ -1,8 +1,6 @@
 import { useCallback, useState } from "react";
 import type { Block, Mode } from "./engine";
 
-export const COLORS = ["pink", "peach", "lemon", "mint", "sky", "lavender"] as const;
-
 export const dateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
