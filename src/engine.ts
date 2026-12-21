@@ -25,7 +25,50 @@ export type Edit = { kind: EditKind; id: string; delta: number };
 export type Bounds = { min: number; dayStart: number; dayEnd: number };
 export const DEFAULT_BOUNDS: Bounds = { min: 15, dayStart: 0, dayEnd: 24 * 60 };
 
-function tryEdit(snapshot: Block[], edit: Edit, mode: Mode, b: Bounds): Block[] | null {
+/** A fixed span (e.g. a calendar event) that pushed blocks flow around. */
+export type Wall = { start: number; end: number };
+
+/**
+ * Walls a block must avoid: ones it doesn't already overlap. A block that sits
+ * on top of an event (placed there on purpose, or the event arrived later)
+ * isn't flung past it the moment it's nudged.
+ */
+const wallsFor = (fixed: Wall[], o: Block) => fixed.filter((f) => !(f.start < o.end && f.end > o.start));
+
+/** Earliest start >= `start` where `dur` minutes fit between walls (sorted by start). */
+function fitDown(start: number, dur: number, walls: Wall[]) {
+  for (const f of walls) {
+    if (f.end <= start) continue;
+    if (f.start >= start + dur) break;
+    start = f.end;
+  }
+  return start;
+}
+
+/** Latest end <= `end` where `dur` minutes fit between walls. */
+function fitUp(end: number, dur: number, walls: Wall[]) {
+  for (let i = walls.length - 1; i >= 0; i--) {
+    const f = walls[i];
+    // Sorted by start, not end, so a long earlier wall can still reach here: no early break.
+    if (f.start >= end || f.end <= end - dur) continue;
+    end = f.start;
+  }
+  return end;
+}
+
+/** First start >= `start` such that [start, end) crosses no wall. */
+function clearDown(start: number, end: number, walls: Wall[]) {
+  for (const f of walls) if (f.start < end && f.end > start) start = Math.max(start, f.end);
+  return start;
+}
+
+/** Last end <= `end` such that [start, end) crosses no wall. */
+function clearUp(start: number, end: number, walls: Wall[]) {
+  for (const f of walls) if (f.start < end && f.end > start) end = Math.min(end, f.start);
+  return end;
+}
+
+function tryEdit(snapshot: Block[], edit: Edit, mode: Mode, b: Bounds, fixed: Wall[]): Block[] | null {
   const orig = snapshot.find((x) => x.id === edit.id);
   if (!orig) return snapshot;
   const active = { ...orig };
@@ -52,15 +95,19 @@ function tryEdit(snapshot: Block[], edit: Edit, mode: Mode, b: Bounds): Block[] 
       for (const o of below) {
         if (o.start >= cursor) continue;
         const n = out.get(o.id)!;
+        const walls = wallsFor(fixed, o);
         if (mode === "push") {
-          const shift = cursor - o.start;
-          n.start = o.start + shift;
-          n.end = o.end + shift;
-        } else if (o.end - cursor >= b.min) {
-          n.start = cursor;
+          n.start = fitDown(cursor, o.end - o.start, walls);
+          n.end = n.start + (o.end - o.start);
         } else {
-          n.start = cursor;
-          n.end = cursor + b.min;
+          // shrink from the top, starting after any wall in the way
+          const s = clearDown(cursor, o.end, walls);
+          if (o.end - s >= b.min) {
+            n.start = s;
+          } else {
+            n.start = fitDown(s, b.min, walls);
+            n.end = n.start + b.min;
+          }
         }
         cursor = n.end;
       }
@@ -73,15 +120,18 @@ function tryEdit(snapshot: Block[], edit: Edit, mode: Mode, b: Bounds): Block[] 
       for (const o of above) {
         if (o.end <= cursor) continue;
         const n = out.get(o.id)!;
+        const walls = wallsFor(fixed, o);
         if (mode === "push") {
-          const shift = o.end - cursor;
-          n.start = o.start - shift;
-          n.end = o.end - shift;
-        } else if (cursor - o.start >= b.min) {
-          n.end = cursor;
+          n.end = fitUp(cursor, o.end - o.start, walls);
+          n.start = n.end - (o.end - o.start);
         } else {
-          n.end = cursor;
-          n.start = cursor - b.min;
+          const e = clearUp(o.start, cursor, walls);
+          if (e - o.start >= b.min) {
+            n.end = e;
+          } else {
+            n.end = fitUp(e, b.min, walls);
+            n.start = n.end - b.min;
+          }
         }
         cursor = n.start;
       }
@@ -97,17 +147,20 @@ function tryEdit(snapshot: Block[], edit: Edit, mode: Mode, b: Bounds): Block[] 
 
 /**
  * Apply an edit. If it would push something off the day, the delta is pulled
- * back toward zero until everything fits.
+ * back toward zero until everything fits. In push/shrink modes, neighbours
+ * flow around `fixed` spans; the dragged block itself may go anywhere.
  */
 export function applyEdit(
   snapshot: Block[],
   edit: Edit,
   mode: Mode,
   bounds: Bounds = DEFAULT_BOUNDS,
+  fixed: Wall[] = [],
 ): Block[] {
+  const walls = [...fixed].sort((p, q) => p.start - q.start || p.end - q.end);
   const step = edit.delta > 0 ? -1 : 1;
   for (let d = edit.delta; ; d += step) {
-    const r = tryEdit(snapshot, { ...edit, delta: d }, mode, bounds);
+    const r = tryEdit(snapshot, { ...edit, delta: d }, mode, bounds, walls);
     if (r) return r;
     if (d === 0) return snapshot;
   }

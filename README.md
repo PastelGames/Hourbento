@@ -22,8 +22,10 @@ npm run build   # static build in dist/
   button on the block opens the link in your browser.
 - **Calendars** (📅 in the top bar): add a calendar's ICS link and its events show
   up read-only (striped, dashed outline). Tap one for details. Feeds refresh every
-  15 minutes and the last copy is kept for offline use. Your blocks don't push
-  calendar events; they share the space side by side.
+  15 minutes and the last copy is kept for offline use. In Push and Shrink modes,
+  calendar events act as walls: blocks pushed into one jump past it (or shrink to
+  start after it). The block you're dragging can still be dropped on top of an event,
+  and a block that already overlaps an event isn't flung past it.
   - Google: Calendar settings → your calendar → *Secret address in iCal format*
   - iCloud: share the calendar → *Public Calendar* → copy the `webcal://` link
   - Outlook: Settings → Calendar → Shared calendars → *Publish a calendar* → ICS link

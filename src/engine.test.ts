@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdit, type Block } from "./engine";
+import { applyEdit, DEFAULT_BOUNDS, type Block } from "./engine";
 
 const blk = (id: string, start: number, end: number): Block => ({ id, title: id, start, end, color: "" });
 const pos = (bs: Block[]) => Object.fromEntries(bs.map((b) => [b.id, [b.start, b.end]]));
@@ -56,6 +56,60 @@ describe("shrink", () => {
   it("shrinks the neighbour above", () => {
     expect(pos(applyEdit(day, { kind: "resize-start", id: "b", delta: -45 }, "shrink"))).toEqual({
       a: [540, 555], b: [555, 660], c: [660, 720],
+    });
+  });
+});
+
+describe("calendar walls", () => {
+  const B = DEFAULT_BOUNDS;
+  // a 9-10, b 10-11; a calendar event sits 11:00-11:30
+  const two = [blk("a", 540, 600), blk("b", 600, 660)];
+  const wall = [{ start: 660, end: 690 }];
+
+  it("push jumps a neighbour past the event", () => {
+    expect(pos(applyEdit(two, { kind: "move", id: "a", delta: 15 }, "push", B, wall))).toEqual({
+      a: [555, 615], b: [690, 750],
+    });
+  });
+  it("push upward jumps above the event", () => {
+    // event 10:00-10:30, a 10:30-11:30 under it, b 11:30-12:30
+    const up = [blk("a", 630, 690), blk("b", 690, 750)];
+    const ev = [{ start: 600, end: 630 }];
+    expect(pos(applyEdit(up, { kind: "move", id: "b", delta: -30 }, "push", B, ev))).toEqual({
+      a: [540, 600], b: [660, 720],
+    });
+  });
+  it("the dragged block itself can sit on an event", () => {
+    expect(pos(applyEdit(two, { kind: "move", id: "b", delta: 15 }, "push", B, wall))).toEqual({
+      a: [540, 600], b: [615, 675],
+    });
+  });
+  it("cascades after the jump", () => {
+    const three = [...two, blk("c", 690, 750)];
+    expect(pos(applyEdit(three, { kind: "move", id: "a", delta: 15 }, "push", B, wall))).toEqual({
+      a: [555, 615], b: [690, 750], c: [750, 810],
+    });
+  });
+  it("shrink starts the neighbour after the event when it still fits", () => {
+    // b 10:00-12:00 with the event inside it is ignored (b already overlaps it)
+    const ev = [{ start: 615, end: 630 }];
+    const ab = [blk("a", 540, 600), blk("b", 630, 720)];
+    expect(pos(applyEdit(ab, { kind: "resize-end", id: "a", delta: 30 }, "shrink", B, ev))).toEqual({
+      a: [540, 630], b: [630, 720],
+    });
+  });
+  it("a block already on an event isn't flung past it", () => {
+    const on = [blk("a", 540, 600), blk("b", 600, 660)];
+    const ev = [{ start: 600, end: 630 }]; // b already overlaps this
+    expect(pos(applyEdit(on, { kind: "move", id: "a", delta: 15 }, "push", B, ev))).toEqual({
+      a: [555, 615], b: [615, 675],
+    });
+  });
+  it("stops if the jump would leave the day", () => {
+    const late = [blk("a", 1320, 1380), blk("b", 1380, 1410)];
+    const ev = [{ start: 1410, end: 1440 }];
+    expect(pos(applyEdit(late, { kind: "move", id: "a", delta: 15 }, "push", B, ev))).toEqual({
+      a: [1320, 1380], b: [1380, 1410],
     });
   });
 });

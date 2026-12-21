@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { applyEdit, snap, type Block, type EditKind, type Mode } from "./engine";
+import { applyEdit, DEFAULT_BOUNDS, snap, type Block, type EditKind, type Mode } from "./engine";
 import type { CalEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { COLORS, fmtTime, newId } from "./store";
@@ -127,7 +127,8 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
       return;
     }
     const delta = snap(dy / PX_PER_MIN, SNAP);
-    setPreview(applyEdit(d.snapshot, { kind: d.kind, id: d.id, delta }, effectiveMode(d)));
+    // calendar events are walls: pushed neighbours flow around them
+    setPreview(applyEdit(d.snapshot, { kind: d.kind, id: d.id, delta }, effectiveMode(d), DEFAULT_BOUNDS, timed));
   };
 
   // Auto-scroll while dragging near the top/bottom edge.
