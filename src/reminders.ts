@@ -126,3 +126,15 @@ export function numericId(id: string): number {
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
   return (h >>> 1) || 1;
 }
+
+/**
+ * The date to hand the notification plugin on iOS for a reminder at `t`.
+ *
+ * The plugin's iOS code (tauri-plugin-notification 2.8.1) reads the UTC time it
+ * is sent as if it were local time, so a reminder would come late (or early) by
+ * the time zone's offset: 5 hours in New York. Shift it so its UTC digits are the
+ * local wall-clock time we mean. Android and desktop read it correctly.
+ */
+export function iosScheduleDate(t: number): Date {
+  return new Date(t - new Date(t).getTimezoneOffset() * 60_000);
+}

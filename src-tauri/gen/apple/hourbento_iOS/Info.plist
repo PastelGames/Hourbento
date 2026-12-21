@@ -40,5 +40,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Hourbento reads your open reminders when you import them as tasks. It doesn&apos;t change them.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Hourbento reads your open reminders when you import them as tasks. It doesn&apos;t change them.</string>
 </dict>
 </plist>

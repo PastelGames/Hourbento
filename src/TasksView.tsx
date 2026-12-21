@@ -10,6 +10,8 @@ import {
   PRIORITY_LABEL, repeatLabel, UNIT_WORD, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
+import { canImportReminders } from "./appleReminders";
+import { ImportRemindersSheet } from "./ImportRemindersSheet";
 import { normalizeUrl, openUrl } from "./platform";
 import { Check, TagChip, TaskRow } from "./TaskRow";
 
@@ -46,6 +48,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
   const [filter, setFilter] = useState<string[]>([]);
   const [showDone, setShowDone] = useState(false);
   const [railOpen, setRailOpen] = useState(false); // narrow layouts: the full tag list
+  const [importing, setImporting] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
@@ -242,6 +245,14 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
               <span className="rail-label">New filter</span>
             </button>
           </li>
+          {canImportReminders() && (
+            <li className="rail-item new-filter">
+              <button type="button" className="rail-main" onClick={() => { setImporting(true); setRailOpen(false); }}>
+                <span className="rail-icon" aria-hidden>📥</span>
+                <span className="rail-label">Import Reminders</span>
+              </button>
+            </li>
+          )}
         </ul>
         {others.length > 0 && (
           <>
@@ -329,6 +340,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
             onDone={stopSelecting} />
         )}
       </section>
+      {importing && <ImportRemindersSheet api={api} onClose={() => setImporting(false)} />}
     </div>
   );
 }
@@ -547,9 +559,23 @@ function Row({ task, api, where, showDue = true, draggable, sel }: {
     }
     setEdit(null);
   };
-  // save when focus leaves the whole edit form (not when moving between its fields)
+  // Save when you leave the edit form: a press outside it, or focus moving to
+  // something outside it (Tab). Not on focus just going away: iOS does that when
+  // you tap a button in the form (Delete, a priority) or put the keyboard away.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const editing = !!edit;
+  useEffect(() => {
+    if (!editing) return;
+    const down = (e: PointerEvent) => {
+      if (!form.current?.contains(e.target as Node)) saveRef.current();
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [editing]);
   const blur = (e: FocusEvent) => {
-    if (!form.current?.contains(e.relatedTarget as Node)) save();
+    const to = e.relatedTarget as Node | null;
+    if (to && !form.current?.contains(to)) save();
   };
 
   if (edit) {

@@ -30,6 +30,8 @@ export type Task = {
   subtasks?: Subtask[];
   /** The next task this one made when it was ticked off (so un-ticking can undo it). */
   spawned?: string;
+  /** Where it was imported from, e.g. "apple:<reminder id>", so importing again skips it. */
+  source?: string;
   /** Deleted tasks stay as a marker so the deletion syncs. */
   deleted?: true;
 };

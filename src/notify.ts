@@ -9,8 +9,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
-import { isTauri } from "./platform";
-import { DEFAULT_PREFS, due, numericId, upcoming, type Reminder, type ReminderPrefs, type TimedEvent } from "./reminders";
+import { isIOS, isTauri } from "./platform";
+import { DEFAULT_PREFS, due, iosScheduleDate, numericId, upcoming, type Reminder, type ReminderPrefs, type TimedEvent } from "./reminders";
 import type { Task } from "./tasks";
 
 const PREFS_KEY = "planner:notify";
@@ -62,7 +62,8 @@ async function schedule(list: Reminder[]) {
   // iOS keeps at most 64 pending; leave room
   const next = list.filter((r) => r.at > Date.now()).slice(0, 60);
   for (const r of next) {
-    n.sendNotification({ id: numericId(r.id), title: r.title, body: r.body, schedule: n.Schedule.at(new Date(r.at), false, true) });
+    const at = isIOS() ? iosScheduleDate(r.at) : new Date(r.at);
+    n.sendNotification({ id: numericId(r.id), title: r.title, body: r.body, schedule: n.Schedule.at(at, false, true) });
   }
   localStorage.setItem(SCHEDULED_KEY, JSON.stringify(next.map((r) => numericId(r.id))));
 }

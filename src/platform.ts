@@ -2,6 +2,10 @@
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+/** iPhone or iPad (iPadOS reports itself as a Mac with touch). */
+export const isIOS = () =>
+  /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
 /**
  * In the app, the page shouldn't pinch- or double-tap-zoom like a web page
  * (iOS also zooms into small text fields on focus). The website stays zoomable.
@@ -11,7 +15,7 @@ export function lockAppZoom() {
   document
     .querySelector('meta[name="viewport"]')
     ?.setAttribute("content", "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover");
-  document.documentElement.classList.add("app");
+  document.documentElement.classList.add("native-app");
   // WebKit's own pinch gesture events; cancelling them stops a pinch zoom.
   for (const type of ["gesturestart", "gesturechange"]) {
     document.addEventListener(type, (e) => e.preventDefault(), { passive: false });

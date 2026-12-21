@@ -30,7 +30,7 @@
 }
 
 /* In the app: no double-tap zoom (pinch is turned off in platform.ts). */
-html.app { touch-action: manipulation; }
+html.native-app { touch-action: manipulation; }
 
 :root[data-theme="dark"] {
   --bg: #111113; --surface: #1c1c1f; --surface-2: #26262a;
@@ -517,7 +517,7 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .rail-more { display: none; }
 @media (hover: none) { .rail-actions { opacity: 1; } }
 
-.task-main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 0; }
+.task-main-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 0; }
 .tasks-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tasks-head h2 { margin: 0 6px 0 2px; font-size: 20px; font-weight: 700; }
 .task-add { display: flex; gap: 8px; align-items: center; }
@@ -971,3 +971,12 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .pomo-add input:not([type=number]) { flex: 1; min-width: 120px; height: 32px; }
 .pomo-block-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 @media (max-width: 480px) { .pomo-tiles { grid-template-columns: repeat(2, 1fr); } .pomo-clock { font-size: 54px; } }
+
+/* ---------- import from Reminders ---------- */
+.import-lists { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.import-list { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface-2); cursor: pointer; }
+.import-list input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.import-list.empty { opacity: 0.55; cursor: default; }
+.import-name { flex: 1; display: flex; flex-direction: column; gap: 1px; font-size: 15px; font-weight: 600; min-width: 0; }
+.import-name small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.import-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

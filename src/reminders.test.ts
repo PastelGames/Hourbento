@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./engine";
-import { DEFAULT_PREFS, due, numericId, upcoming, type ReminderPrefs } from "./reminders";
+import { DEFAULT_PREFS, due, iosScheduleDate, numericId, upcoming, type ReminderPrefs } from "./reminders";
 import type { Task } from "./tasks";
 
 const now = new Date(2026, 11, 21, 8, 0); // Mon 21 Dec, 8:00
@@ -79,4 +79,15 @@ it("numeric ids are stable positive 31-bit numbers", () => {
   expect(numericId("b:x")).not.toBe(numericId("b:y"));
   expect(numericId("b:x")).toBeGreaterThan(0);
   expect(numericId("b:x")).toBeLessThan(2 ** 31);
+});
+
+describe("iosScheduleDate", () => {
+  it("sends the local wall-clock time as the UTC digits", () => {
+    for (const t of [new Date(2026, 11, 21, 4, 52).getTime(), new Date(2026, 6, 1, 23, 30).getTime()]) {
+      const local = new Date(t);
+      const iso = iosScheduleDate(t).toISOString();
+      const want = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}T${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
+      expect(iso.slice(0, 16)).toBe(want);
+    }
+  });
 });
