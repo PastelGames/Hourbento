@@ -66,7 +66,7 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
             <strong>Reminders on this device</strong>
             <small>
               {isMobileApp() ? "Scheduled ahead, so they come even when the app is closed. Open it once a day to keep them coming."
-                : isTauri() ? "They come while Day Planner is open. Minimised is fine."
+                : isTauri() ? "They come while Hourbento is open. Minimised is fine."
                 : "They come while this tab is open."}
             </small>
           </span>
@@ -76,7 +76,7 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
 
         {perm === "denied" && (
           <p className="hint remind-warn">
-            Notifications are blocked for {isTauri() ? "Day Planner" : "this site"}. Allow them in{" "}
+            Notifications are blocked for {isTauri() ? "Hourbento" : "this site"}. Allow them in{" "}
             {isTauri() ? "your system's notification settings" : "the browser's site settings (the icon left of the address)"}, then try again.
           </p>
         )}

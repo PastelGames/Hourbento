@@ -1,4 +1,4 @@
-# Day Planner 🌸
+# Hourbento 🍱
 
 A cute time-blocking day planner. Drag blocks around and the ones in the way
 get pushed or shrunk in the direction you're moving.
@@ -87,7 +87,7 @@ settings, so your phone can remind you and your PC can stay quiet). Choose when:
 Where they come from:
 
 - **Browser**: while the tab is open.
-- **Windows/Mac app**: while Day Planner is open (minimised is fine).
+- **Windows/Mac app**: while Hourbento is open (minimised is fine).
 - **iPhone/iPad/Android**: the next two days are scheduled with the system, so they
   come with the app closed; they're re-scheduled when plans change or you open it.
 ## Tasks

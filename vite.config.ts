@@ -23,7 +23,7 @@ const icsProxy = (): Plugin => ({
         return res.end("bad url");
       }
       try {
-        const r = await fetch(target, { headers: { "user-agent": "DayPlanner/0.1" } });
+        const r = await fetch(target, { headers: { "user-agent": "Hourbento/0.1" } });
         res.statusCode = r.status;
         res.setHeader("content-type", "text/calendar; charset=utf-8");
         res.end(await r.text());

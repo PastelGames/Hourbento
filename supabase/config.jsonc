@@ -282,16 +282,16 @@
       //   "sender_name": "Admin"
       // },
 
-      // Day Planner signs in with a 6-digit code instead of a link, so these
+      // Hourbento signs in with a 6-digit code instead of a link, so these
       // emails show {{ .Token }}. Paste the same files into the hosted project:
       // Authentication -> Emails -> "Magic Link" and "Confirm signup".
       "template": {
         "magic_link": {
-          "subject": "Your Day Planner code",
+          "subject": "Your Hourbento code",
           "content_path": "./supabase/templates/code.html"
         },
         "confirmation": {
-          "subject": "Your Day Planner code",
+          "subject": "Your Hourbento code",
           "content_path": "./supabase/templates/code.html"
         }
       },

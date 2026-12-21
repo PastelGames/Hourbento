@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Day Planner",
+  "productName": "Hourbento",
   "version": "0.1.0",
   "identifier": "games.pastelpink.dayplanner",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Day Planner",
+        "title": "Hourbento",
         "width": 920,
         "height": 860,
         "minWidth": 360,

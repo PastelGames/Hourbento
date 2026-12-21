@@ -155,7 +155,7 @@ export default function App() {
     <div className={`app${week || panes === "both" ? " wide" : ""} panes-${panes}`}>
       <header className="bar">
         <div className="brand">
-          <span className="logo">🌸</span>
+          <span className="logo">🍱</span>
           <div>
             <div className="date-main">{title.main}</div>
             <div className="date-sub">{title.sub}</div>
