@@ -3,3 +3,8 @@ dist
 *.log
 .DS_Store
 *.tsbuildinfo
+
+# local secrets / per-developer config
+.env*.local
+supabase/.temp
+supabase/.branches

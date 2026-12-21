@@ -53,7 +53,60 @@ npm run build   # static build in dist/
   - **Free**: overlaps allowed.
   - While dragging on desktop: hold **Shift** for shrink, **Alt** for free. **Esc** cancels.
 
-Data is saved per day in the browser's localStorage.
+Data is saved on the device (localStorage) and works fully offline. Signing in
+(☁️) syncs it across devices.
+
+## Sync
+
+Blocks, the default week, palettes and the calendar list sync through
+[Supabase](https://supabase.com) (Postgres + auth). Day/week view, drag mode and
+downloaded calendar feeds stay per device.
+
+- Sign-in is passwordless: the app emails a 6-digit code.
+- Each day (and each weekday of the default week, the palettes, the calendar list)
+  is one row. The newest edit of a row wins, so edits to different days on different
+  devices never clash. Edits to the *same* day on two devices while offline keep
+  the later one.
+- Signing in on a device for the first time keeps whatever the account already has
+  and uploads only what the account lacks.
+- Row Level Security means each account can only read and write its own rows. Note
+  that calendar links are synced too, and a Google "secret address" is a secret.
+- **Delete account** (in the ☁️ sheet) removes the account and its rows; App Store
+  and Google Play both require that option.
+
+### Set up a Supabase project (once)
+
+1. Create a project at supabase.com (the free tier is plenty to start).
+2. **SQL Editor** → run `supabase/migrations/20261221000000_kv.sql`
+   (or `npx supabase link` then `npx supabase db push`).
+3. **Authentication → Emails → Templates**: in *Magic Link* and *Confirm signup*,
+   replace the body with `supabase/templates/code.html` (it shows `{{ .Token }}`
+   instead of a link, since the apps sign in with a code).
+4. **Authentication → Emails → SMTP**: set up your own email sender before real
+   users. Supabase's built-in sender is for testing and only sends a few emails an hour.
+5. Copy `.env.example` to `.env.local` and fill in the project URL and the
+   anon/publishable key (**Project Settings → API**). That key is meant to be
+   public; the security comes from Row Level Security.
+6. `npm run dev` / `npm run app:build`. The app's CSP allows `https://*.supabase.co`.
+   If you use a custom domain, add it to `connect-src` in `src-tauri/tauri.conf.json`.
+
+Without `.env.local` the app builds and works as before, just with no ☁️ button.
+
+### Local Supabase for development
+
+Needs Docker Desktop.
+
+```
+npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,storage-api,postgres-meta
+npx supabase status        # prints the local API URL and publishable key
+```
+
+Put the local values in `.env.development.local` (read only by `npm run dev`), so
+they never end up in a built app. Hosted values go in `.env.local` or
+`.env.production.local`.
+
+Sign-in emails go to the local inbox at http://127.0.0.1:54324. `npx supabase stop`
+shuts it down.
 
 ## Layout
 
@@ -61,6 +114,9 @@ Data is saved per day in the browser's localStorage.
 - `src/Timeline.tsx`: the day grid and pointer handling (mouse, pen, touch)
 - `src/Editor.tsx`: edit sheet
 - `src/store.ts`: persistence helpers
+- `src/db.ts`: local storage with sync bookkeeping; `src/sync.ts`: merge rules and
+  the sync loop (tested in `src/sync.test.ts`); `src/cloud.ts`: Supabase client,
+  sign-in; `src/Account.tsx`: the ☁️ sheet; `supabase/`: schema and email template
 - `src/template.ts`: the default week, stored per weekday as `tpl-0`…`tpl-6`
   (tested in `src/template.test.ts`); `src/WeekTemplate.tsx` is its sheet
 - `src/palette.ts`: palettes and colour resolution (tested in `src/palette.test.ts`);

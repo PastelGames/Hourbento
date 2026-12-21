@@ -6,7 +6,8 @@
 //   - a custom colour, "#rrggbb": stays that colour whatever the palette;
 //   - an old name ("pink", "sky", …) from before palettes: treated as its slot.
 
-import { createContext, useContext, useState, type CSSProperties } from "react";
+import { createContext, useContext, useEffect, useState, type CSSProperties } from "react";
+import * as db from "./db";
 
 export type Palette = { id: string; name: string; colors: string[]; builtIn?: boolean };
 
@@ -63,25 +64,21 @@ export function colorVars(c: string, palette: Palette): CSSProperties {
 
 // ---------- state ----------
 
-const KEY = "planner:palettes";
+const KEY = "palettes";
 type Saved = { active: string; custom: Palette[] };
 
 function load(): Saved {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (s && Array.isArray(s.custom)) return s;
-  } catch {
-    /* fall through */
-  }
-  return { active: "classic", custom: [] };
+  const s = db.read<Saved | null>(KEY, null);
+  return s && Array.isArray(s.custom) ? s : { active: "classic", custom: [] };
 }
 
 export function usePalettes() {
   const [saved, setSaved] = useState<Saved>(load);
   const write = (next: Saved) => {
     setSaved(next);
-    localStorage.setItem(KEY, JSON.stringify(next));
+    db.write(KEY, next);
   };
+  useEffect(() => db.subscribe((keys, remote) => remote && keys.includes(KEY) && setSaved(load())), []);
   const all = [...BUILT_IN, ...saved.custom];
   const active = all.find((p) => p.id === saved.active) ?? BUILT_IN[0];
 

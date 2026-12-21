@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import * as db from "./db";
 import type { Block, Mode } from "./engine";
 
 export const dateKey = (d: Date) =>
@@ -14,24 +15,34 @@ export const fmtTime = (min: number) => {
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
 const load = (key: string): Block[] => {
-  try {
-    return JSON.parse(localStorage.getItem(`planner:${key}`) ?? "[]");
-  } catch {
-    return [];
-  }
+  const v = db.read<Block[]>(key, []);
+  return Array.isArray(v) ? v : [];
 };
 
 export type DayUpdates = Record<string, Block[]>;
 
-/** Blocks for any day, by date key, saved to localStorage. */
+/** Blocks for any day, by date key, saved locally (and synced when signed in). */
 export function useBlockStore() {
   const [cache, setCache] = useState<DayUpdates>({});
   const get = useCallback((key: string) => cache[key] ?? load(key), [cache]);
   /** Write one or more days at once (a block moved between days touches two). */
   const setDays = useCallback((updates: DayUpdates) => {
-    for (const [k, v] of Object.entries(updates)) localStorage.setItem(`planner:${k}`, JSON.stringify(v));
+    for (const [k, v] of Object.entries(updates)) db.write(k, v);
     setCache((c) => ({ ...c, ...updates }));
   }, []);
+  // Another device changed some days: re-read them.
+  useEffect(
+    () =>
+      db.subscribe((keys, fromRemote) => {
+        if (!fromRemote) return;
+        setCache((c) => {
+          const next = { ...c };
+          for (const k of keys) next[k] = load(k);
+          return next;
+        });
+      }),
+    [],
+  );
   return { get, setDays };
 }
 

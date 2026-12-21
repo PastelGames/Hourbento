@@ -10,6 +10,8 @@ import { PaletteContext, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
 import { applyTemplate, captureWeek, tplKey } from "./template";
 import { WeekTemplate, weekOf } from "./WeekTemplate";
+import { useAccount } from "./cloud";
+import { Account, statusText } from "./Account";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -53,6 +55,10 @@ export default function App() {
   const [openEvent, setOpenEvent] = useState<DayEvent | null>(null);
   const closeCals = useCallback(() => setShowCals(false), []);
   const closeEvent = useCallback(() => setOpenEvent(null), []);
+
+  const account = useAccount();
+  const [showAccount, setShowAccount] = useState(false);
+  const closeAccount = useCallback(() => setShowAccount(false), []);
 
   const palettes = usePalettes();
   const [showPalettes, setShowPalettes] = useState(false);
@@ -104,6 +110,12 @@ export default function App() {
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
           <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
+          {account.configured && (
+            <button className="icon-btn sync-btn" aria-label={`Sync: ${statusText(account.status)}`}
+              title={account.email ? statusText(account.status) : "Sign in to sync"} onClick={() => setShowAccount(true)}>
+              ☁️<span className={`sync-dot s-${account.status.state}`} />
+            </button>
+          )}
           </>)}
         </nav>
         {!editingTpl && <div className="seg view-seg" role="radiogroup" aria-label="View">
@@ -142,6 +154,7 @@ export default function App() {
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
       {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
+      {showAccount && <Account account={account} onClose={closeAccount} />}
       {showTpl && (
         <WeekTemplate get={store.get} dates={tplDates} weekLabel={tplWeek} onClose={closeTpl}
           onEdit={() => { setShowTpl(false); setEditingTpl(true); }}

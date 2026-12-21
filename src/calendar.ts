@@ -3,6 +3,7 @@
 
 import ICAL from "ical.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import * as db from "./db";
 import { fetchText } from "./platform";
 
 export type CalendarSource = { id: string; name: string; url: string; color: string };
@@ -94,7 +95,7 @@ export function eventsBetween(feed: ParsedFeed, sourceId: string, from: Date, to
 
 // ---------- persistence + fetching ----------
 
-const SOURCES_KEY = "planner:calendars";
+const SOURCES_KEY = "calendars"; // stored as planner:calendars (see db.ts)
 const cacheKey = (id: string) => `planner:ics:${id}`;
 const REFRESH_MS = 15 * 60 * 1000;
 
@@ -103,13 +104,13 @@ export const normalizeFeedUrl = (u: string) => u.trim().replace(/^webcal:\/\//i,
 type FeedState = { feed?: ParsedFeed; error?: string; loading: boolean; updated?: number };
 
 export function useCalendars() {
-  const [sources, setSourcesState] = useState<CalendarSource[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(SOURCES_KEY) ?? "[]");
-    } catch {
-      return [];
-    }
-  });
+  const loadSources = () => {
+    const v = db.read<CalendarSource[]>(SOURCES_KEY, []);
+    return Array.isArray(v) ? v : [];
+  };
+  const [sources, setSourcesState] = useState<CalendarSource[]>(loadSources);
+  // The calendar list syncs; another device may add or remove one.
+  useEffect(() => db.subscribe((keys, remote) => remote && keys.includes(SOURCES_KEY) && setSourcesState(loadSources())), []);
   const [feeds, setFeeds] = useState<Record<string, FeedState>>(() => {
     // Start from the last download so events show up instantly (and offline).
     const init: Record<string, FeedState> = {};
@@ -127,7 +128,7 @@ export function useCalendars() {
 
   const setSources = (next: CalendarSource[]) => {
     setSourcesState(next);
-    localStorage.setItem(SOURCES_KEY, JSON.stringify(next));
+    db.write(SOURCES_KEY, next);
     for (const s of sources) if (!next.some((n) => n.id === s.id)) localStorage.removeItem(cacheKey(s.id));
   };
 

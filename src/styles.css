@@ -409,6 +409,31 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn.danger { color: #c4314b; }
 .btn.tonal { background: var(--accent-soft); color: var(--accent); }
 
+/* ---------- sync ---------- */
+.sync-btn { position: relative; }
+.sync-dot {
+  position: absolute; right: 5px; bottom: 6px; width: 9px; height: 9px; border-radius: 50%;
+  border: 2px solid var(--bg); background: var(--muted);
+}
+.sync-dot.s-synced { background: #2fa86e; }
+.sync-dot.s-syncing { background: #4285f4; }
+.sync-dot.s-offline { background: #e8a33b; }
+.sync-dot.s-error { background: #d93c55; }
+.acct-form { display: flex; flex-direction: column; gap: 12px; }
+.field.code { font-size: 22px; letter-spacing: 0.3em; text-align: center; font-variant-numeric: tabular-nums; }
+.acct-card { padding: 12px 14px; border-radius: 16px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }
+.acct-email { font-weight: 700; overflow-wrap: anywhere; }
+.acct-status { font-size: 13px; color: var(--muted); }
+.acct-status.s-synced { color: #1f7a4f; }
+.acct-status.s-error { color: #c4314b; }
+.acct-actions { flex-wrap: wrap; gap: 8px; }
+.acct-danger { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.acct-error { margin: 0; font-size: 13px; color: #c4314b; }
+@media (prefers-color-scheme: dark) {
+  .acct-status.s-synced { color: #6fd6a2; }
+  .acct-status.s-error, .acct-error { color: #ff8a9b; }
+}
+
 /* ---------- default week ---------- */
 .day-label.weekday-only { padding: 8px 10px; }
 .day-label.weekday-only:hover { background: transparent; }
