@@ -2,6 +2,22 @@
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+/**
+ * In the app, the page shouldn't pinch- or double-tap-zoom like a web page
+ * (iOS also zooms into small text fields on focus). The website stays zoomable.
+ */
+export function lockAppZoom() {
+  if (!isTauri()) return;
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute("content", "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover");
+  document.documentElement.classList.add("app");
+  // WebKit's own pinch gesture events; cancelling them stops a pinch zoom.
+  for (const type of ["gesturestart", "gesturechange"]) {
+    document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  }
+}
+
 /** Add https:// when a link was typed without a scheme. */
 export function normalizeUrl(raw: string) {
   const s = raw.trim();

@@ -29,6 +29,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* In the app: no double-tap zoom (pinch is turned off in platform.ts). */
+html.app { touch-action: manipulation; }
+
 :root[data-theme="dark"] {
   --bg: #111113; --surface: #1c1c1f; --surface-2: #26262a;
   --line: #2e2e33; --line-strong: #3f3f46;
