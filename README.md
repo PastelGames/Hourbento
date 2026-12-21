@@ -56,6 +56,19 @@ npm run build   # static build in dist/
 Data is saved on the device (localStorage) and works fully offline. Signing in
 (☁️) syncs it across devices.
 
+### Tasks
+
+- ✅ opens the task list. Type a task with `#tags` in it ("Email Sam #work");
+  tags are the only way tasks are organised. Tap tags to filter (several narrow it
+  down); a new task gets the tags you're filtering by. Tap a task to rename it or
+  change its tags.
+- A block can have tasks, but doesn't have to: in the block's editor, type to find
+  an open task or press Enter to make a new one. Tick them off right on the block
+  (it shows *done/total* next to the time). ✕ in the editor takes a task off the
+  block without deleting it.
+- The task list shows where each task is planned; tap it to jump to that day.
+- Tasks aren't part of the default week, since they're one-offs.
+
 ## Sync
 
 Blocks, the default week, palettes and the calendar list sync through

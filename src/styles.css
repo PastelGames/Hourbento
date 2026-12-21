@@ -258,7 +258,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Elements get --c-solid / --c-ink inline (from the palette, see palette.ts).
    The light tint and tinted text for calendar events are mixed from it, so
    any custom colour works in light and dark mode. */
-.block, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip {
+.block, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip, .tag-chip, .tpl-pill {
   --c-bar: var(--c-solid, #888);
   --c-bg: color-mix(in srgb, var(--c-solid, #888) 18%, var(--surface));
   --c-fg: color-mix(in srgb, var(--c-solid, #888) 60%, var(--text));
@@ -408,6 +408,83 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn.ghost:hover { background: var(--surface-2); }
 .btn.danger { color: #c4314b; }
 .btn.tonal { background: var(--accent-soft); color: var(--accent); }
+
+/* ---------- tasks ---------- */
+.check {
+  flex: none; width: 18px; height: 18px; padding: 0; border-radius: 5px; display: grid; place-items: center;
+  border: 2px solid var(--line-strong); background: var(--surface); cursor: pointer;
+}
+.check.on { background: var(--accent); border-color: var(--accent); }
+.check svg { width: 12px; height: 12px; fill: none; stroke: white; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.tag-chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 0;
+  font-size: 11.5px; font-weight: 700; background: var(--c-bg); color: var(--c-fg); white-space: nowrap;
+}
+button.tag-chip { height: 28px; padding: 0 11px; font-size: 13px; cursor: pointer; }
+button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
+.tag-chip.all { --c-bg: var(--surface-2); --c-fg: var(--text); }
+.tag-chip.all.on { background: var(--accent); color: white; }
+
+.task-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 4px 7px 6px; border-radius: 12px; }
+.task-row:hover { background: var(--surface-2); }
+.task-row .check { margin-top: 1px; }
+.task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.task-title { font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; cursor: default; }
+.task-title[role="button"] { cursor: text; }
+.task-row.done .task-title { text-decoration: line-through; color: var(--muted); }
+.task-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.task-sub { display: contents; }
+.task-when {
+  border: 0; background: transparent; padding: 0 2px; font-size: 12px; color: var(--muted); cursor: pointer;
+}
+.task-when:hover { color: var(--accent); }
+.task-x {
+  flex: none; width: 26px; height: 26px; border: 0; border-radius: 8px; padding: 0; background: transparent;
+  color: var(--muted); font-size: 11px; opacity: 0; cursor: pointer;
+}
+.task-row:hover .task-x, .task-x:focus-visible { opacity: 1; }
+@media (hover: none) { .task-x { opacity: 0.6; } }
+
+.block-tasks { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 14px; background: var(--surface-2); }
+.block-tasks-head { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding: 0 6px 2px; }
+.task-input {
+  border: 0; background: transparent; font: inherit; font-size: 14px; color: var(--text);
+  padding: 8px 6px; border-radius: 10px; outline: none;
+}
+.task-input:focus { background: var(--surface); }
+.task-suggest { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; background: var(--surface); }
+.task-suggest-item {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border: 0; background: transparent; text-align: left;
+  padding: 6px 8px; border-radius: 8px; font-size: 13.5px; color: var(--text); cursor: pointer;
+}
+.task-suggest-item:hover { background: var(--surface-2); }
+.task-suggest-hint { font-size: 12px; color: var(--muted); padding: 4px 8px; }
+
+.tasks-sheet { max-height: 88vh; }
+.task-add { display: flex; gap: 8px; }
+.task-add .field { flex: 1; }
+.tag-filter { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.task-list { display: flex; flex-direction: column; overflow-y: auto; min-height: 80px; max-height: 50vh; margin: 0 -4px; }
+.done-toggle { align-self: flex-start; border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 13px; padding: 10px 6px 4px; cursor: pointer; }
+.task-edit { padding: 2px 0; }
+
+/* checklist on a block */
+.block-count { opacity: 0.85; }
+.block-checks { list-style: none; margin: 3px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.block-checks li { display: flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 18px; min-width: 0; }
+.block-checks li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-checks li.done span { text-decoration: line-through; opacity: 0.7; }
+.block-checks li.more { font-size: 11.5px; opacity: 0.8; padding-left: 20px; }
+.block-checks .check {
+  pointer-events: auto; /* the rest of the block body passes clicks through for dragging */
+  position: relative; /* a bigger invisible tap target, for fingers */
+  width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid currentColor; background: transparent; opacity: 0.9;
+}
+.block-checks .check::after { content: ""; position: absolute; inset: -6px; }
+.block-checks .check.on { background: var(--c-ink); border-color: var(--c-ink); }
+.block-checks .check svg { width: 10px; height: 10px; stroke: var(--c-solid); stroke-width: 2.6; }
+.week .block-checks li { font-size: 11.5px; }
 
 /* ---------- sync ---------- */
 .sync-btn { position: relative; }

@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { Block } from "./engine";
 import { normalizeUrl, openUrl } from "./platform";
 import { ColorPicker } from "./ColorPicker";
+import { BlockTasks } from "./BlockTasks";
+import type { TaskApi } from "./tasks";
 
 type Props = {
   block: Block;
+  tasks: TaskApi;
   onSave: (b: Block) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -16,7 +19,7 @@ const fromInput = (s: string) => {
   return h * 60 + m;
 };
 
-export function Editor({ block, onSave, onDelete, onClose }: Props) {
+export function Editor({ block, tasks, onSave, onDelete, onClose }: Props) {
   const [draft, setDraft] = useState(block);
   const title = useRef<HTMLInputElement>(null);
 
@@ -54,6 +57,8 @@ export function Editor({ block, onSave, onDelete, onClose }: Props) {
               onChange={(e) => e.target.value && setDraft({ ...draft, end: fromInput(e.target.value) })} />
           </label>
         </div>
+        <BlockTasks api={tasks} taskIds={draft.taskIds ?? []}
+          onChange={(ids) => setDraft({ ...draft, taskIds: ids.length ? ids : undefined })} />
         <textarea className="notes-input" placeholder="Notes" rows={3}
           value={draft.notes ?? ""} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
         <div className="link-row">

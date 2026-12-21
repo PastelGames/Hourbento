@@ -24,7 +24,7 @@ export function applyTemplate(dates: Date[], get: Get, how: "fill" | "replace"):
     if (tpl.length === 0) continue;
     const key = dateKey(d);
     if (how === "fill" && get(key).length > 0) continue;
-    out[key] = tpl.map((b) => ({ ...b, id: newId() }));
+    out[key] = tpl.map(({ taskIds: _t, ...b }) => ({ ...b, id: newId() })); // tasks are one-offs, not part of the template
   }
   return out;
 }
@@ -32,7 +32,7 @@ export function applyTemplate(dates: Date[], get: Get, how: "fill" | "replace"):
 /** The template made from what's planned on these dates (replaces the whole template). */
 export function captureWeek(dates: Date[], get: Get): DayUpdates {
   const out: DayUpdates = {};
-  for (const d of dates) out[tplKey(d.getDay())] = get(dateKey(d)).map((b) => ({ ...b, id: newId() }));
+  for (const d of dates) out[tplKey(d.getDay())] = get(dateKey(d)).map(({ taskIds: _t, ...b }) => ({ ...b, id: newId() }));
   return out;
 }
 

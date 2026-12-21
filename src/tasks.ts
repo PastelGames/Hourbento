@@ -1,0 +1,123 @@
+// Tasks. Each task is its own stored (and synced) key, "task-<id>", so ticking
+// off different tasks on two devices never clashes. Tags are the only way to
+// organise them. A block lists the tasks attached to it in `block.taskIds`;
+// a task can live in no block, one, or several (carried over to another day).
+
+import { useCallback, useEffect, useState } from "react";
+import * as db from "./db";
+import type { Block } from "./engine";
+import { newId } from "./store";
+
+export type Task = {
+  id: string;
+  title: string;
+  done: boolean;
+  tags: string[];
+  created: number;
+  doneAt?: number;
+  /** Deleted tasks stay as a marker so the deletion syncs. */
+  deleted?: true;
+};
+
+export const taskKey = (id: string) => `task-${id}`;
+const isTaskKey = (k: string) => k.startsWith("task-");
+
+const TAG = /(^|\s)#([\p{L}\p{N}_-]+)/gu;
+
+/** "Email Sam #work #quick" -> title "Email Sam", tags ["work", "quick"]. */
+export function parseTask(text: string): { title: string; tags: string[] } {
+  const tags: string[] = [];
+  for (const m of text.matchAll(TAG)) {
+    const t = m[2].toLowerCase();
+    if (!tags.includes(t)) tags.push(t);
+  }
+  const title = text.replace(TAG, " ").replace(/\s+/g, " ").trim();
+  return { title, tags };
+}
+
+/** Back to editable text: "Email Sam #work #quick". */
+export const taskText = (t: Pick<Task, "title" | "tags">) => [t.title, ...t.tags.map((g) => `#${g}`)].join(" ").trim();
+
+function loadAll(): Record<string, Task> {
+  const out: Record<string, Task> = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k?.startsWith("planner:task-")) continue;
+    const t = db.read<Task | null>(k.slice("planner:".length), null);
+    if (t && t.id && !t.deleted) out[t.id] = t;
+  }
+  return out;
+}
+
+export function useTasks() {
+  const [tasks, setTasks] = useState<Record<string, Task>>(loadAll);
+
+  // Another device (or another part of the app) changed tasks: re-read them.
+  useEffect(
+    () =>
+      db.subscribe((keys) => {
+        if (keys.some(isTaskKey)) setTasks(loadAll());
+      }),
+    [],
+  );
+
+  const put = useCallback((t: Task) => db.write(taskKey(t.id), t), []);
+
+  const add = useCallback(
+    (text: string, extraTags: string[] = []): Task | null => {
+      const { title, tags } = parseTask(text);
+      if (!title) return null;
+      const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created: Date.now() };
+      put(t);
+      return t;
+    },
+    [put],
+  );
+
+  const update = useCallback((t: Task) => put(t), [put]);
+
+  const toggle = useCallback(
+    (id: string) => {
+      const t = db.read<Task | null>(taskKey(id), null);
+      if (!t || t.deleted) return;
+      put({ ...t, done: !t.done, doneAt: t.done ? undefined : Date.now() });
+    },
+    [put],
+  );
+
+  const remove = useCallback((id: string) => db.write(taskKey(id), { id, deleted: true }), []);
+
+  return { tasks, add, update, toggle, remove };
+}
+
+export type TaskApi = ReturnType<typeof useTasks>;
+
+/** Every tag in use, most used first. */
+export function allTags(tasks: Record<string, Task>): string[] {
+  const n = new Map<string, number>();
+  for (const t of Object.values(tasks)) for (const g of t.tags) n.set(g, (n.get(g) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([g]) => g);
+}
+
+/** Tasks of a block that still exist, in the block's order. */
+export const blockTasks = (b: Block, tasks: Record<string, Task>) =>
+  (b.taskIds ?? []).map((id) => tasks[id]).filter((t): t is Task => !!t);
+
+/** Where each task is scheduled: date key + block, from every saved day. */
+export function scheduleIndex(): Map<string, { day: string; title: string; start: number }[]> {
+  const out = new Map<string, { day: string; title: string; start: number }[]>();
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    const day = k?.match(/^planner:(\d{4}-\d{2}-\d{2})$/)?.[1];
+    if (!day) continue;
+    for (const b of db.read<Block[]>(day, [])) {
+      for (const id of b.taskIds ?? []) {
+        const list = out.get(id) ?? [];
+        list.push({ day, title: b.title || "Untitled", start: b.start });
+        out.set(id, list);
+      }
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
+  return out;
+}

@@ -12,6 +12,8 @@ import { applyTemplate, captureWeek, tplKey } from "./template";
 import { WeekTemplate, weekOf } from "./WeekTemplate";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
+import { useTasks } from "./tasks";
+import { TaskList } from "./TaskList";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -59,6 +61,10 @@ export default function App() {
   const account = useAccount();
   const [showAccount, setShowAccount] = useState(false);
   const closeAccount = useCallback(() => setShowAccount(false), []);
+
+  const tasks = useTasks();
+  const [showTasks, setShowTasks] = useState(false);
+  const closeTasks = useCallback(() => setShowTasks(false), []);
 
   const palettes = usePalettes();
   const [showPalettes, setShowPalettes] = useState(false);
@@ -108,6 +114,7 @@ export default function App() {
           <button className={`chip${inView ? " on" : ""}`} onClick={() => setDate(new Date())}>Today</button>
           <button className="icon-btn" aria-label={week ? "Next week" : "Next day"} onClick={() => go(1)}>›</button>
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
+          <button className="icon-btn" aria-label="Tasks" title="Tasks" onClick={() => setShowTasks(true)}>✅</button>
           <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
           {account.configured && (
@@ -141,19 +148,21 @@ export default function App() {
           onChange={store.setDays}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
+          tasks={tasks.tasks} onToggleTask={tasks.toggle}
           onPickDay={editingTpl ? undefined : (d) => { setDate(d); setView("day"); }} />
       </main>
 
       <button className="fab" aria-label="Add block" onClick={addNow}>+</button>
 
       {open && openBlock && (
-        <Editor key={open.id} block={openBlock} onClose={close}
+        <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close}
           onSave={(b) => { store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === b.id ? b : x)) }); close(); }}
           onDelete={() => { store.setDays({ [open.key]: store.get(open.key).filter((x) => x.id !== open.id) }); close(); }} />
       )}
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
       {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
+      {showTasks && <TaskList api={tasks} onClose={closeTasks} onOpenDay={(d) => { setDate(d); setView("day"); }} />}
       {showAccount && <Account account={account} onClose={closeAccount} />}
       {showTpl && (
         <WeekTemplate get={store.get} dates={tplDates} weekLabel={tplWeek} onClose={closeTpl}

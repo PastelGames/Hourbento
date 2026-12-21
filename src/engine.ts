@@ -16,6 +16,8 @@ export type Block = {
   color: string;
   notes?: string;
   url?: string;
+  /** Tasks attached to this block (see tasks.ts). */
+  taskIds?: string[];
 };
 
 export type Mode = "push" | "shrink" | "free";

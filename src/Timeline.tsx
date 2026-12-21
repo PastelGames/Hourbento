@@ -3,6 +3,8 @@ import { applyEdit, DEFAULT_BOUNDS, insertBlock, snap, type Block, type EditKind
 import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
+import { blockTasks, type Task } from "./tasks";
+import { Check } from "./TaskRow";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
@@ -42,6 +44,8 @@ type Props = {
   onOpen: (key: string, id: string) => void;
   onOpenEvent: (e: DayEvent) => void;
   onPickDay?: (d: Date) => void;
+  tasks?: Record<string, Task>;
+  onToggleTask?: (id: string) => void;
 };
 
 type Span = { id: string; start: number; end: number };
@@ -84,7 +88,7 @@ function timedFor(day: Day): Timed[] {
     });
 }
 
-export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay }: Props) {
+export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
@@ -413,6 +417,11 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const l = layout.get(b.id) ?? { lane: 0, of: 1 };
                 const h = (b.end - b.start) * PX_PER_MIN;
                 const active = b.id === activeId;
+                const bt = blockTasks(b, tasks);
+                const doneCount = bt.filter((t) => t.done).length;
+                // rows that fit under the title and time (about 19px each)
+                const room = Math.max(0, Math.floor((h - (week ? 40 : 44)) / 19));
+                const visible = bt.length > room ? bt.slice(0, Math.max(0, room - 1)) : bt;
                 return (
                   <div key={b.id}
                     className={`block${active ? " active" : ""}${h < 34 ? " tiny" : ""}`}
@@ -427,8 +436,22 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                     <div className="handle top" onPointerDown={(e) => begin(e, "resize-start", i, b.id)} />
                     <div className="block-body">
                       <span className="block-title">{b.title || "Untitled"}</span>
-                      <span className="block-time">{fmtTime(b.start)} – {fmtTime(b.end)}</span>
-                      {b.notes && h >= 70 && <span className="block-notes">{b.notes}</span>}
+                      <span className="block-time">
+                        {fmtTime(b.start)} – {fmtTime(b.end)}
+                        {bt.length > 0 && <span className="block-count"> · {doneCount}/{bt.length}</span>}
+                      </span>
+                      {visible.length > 0 && (
+                        <ul className="block-checks">
+                          {visible.map((t) => (
+                            <li key={t.id} className={t.done ? "done" : ""}>
+                              <Check done={t.done} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
+                              <span>{t.title}</span>
+                            </li>
+                          ))}
+                          {visible.length < bt.length && <li className="more">+{bt.length - visible.length} more</li>}
+                        </ul>
+                      )}
+                      {b.notes && bt.length === 0 && h >= 70 && <span className="block-notes">{b.notes}</span>}
                     </div>
                     {b.url && (
                       <button className="block-link" aria-label="Open link" title={b.url}

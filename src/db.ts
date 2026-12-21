@@ -8,7 +8,8 @@
 const PREFIX = "planner:";
 const META_KEY = "planner-sync:meta";
 
-export const isSyncedKey = (k: string) => /^(\d{4}-\d{2}-\d{2}|tpl-[0-6]|palettes|calendars)$/.test(k);
+export const isSyncedKey = (k: string) =>
+  /^(\d{4}-\d{2}-\d{2}|tpl-[0-6]|palettes|calendars|task-[a-z0-9]{1,32})$/.test(k);
 
 export type Meta = { ts: number; dirty: boolean };
 type MetaMap = Record<string, Meta>;
