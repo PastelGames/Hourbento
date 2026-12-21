@@ -1,0 +1,70 @@
+import { useEffect, useRef, useState } from "react";
+import type { Block } from "./engine";
+import { COLORS } from "./store";
+
+type Props = {
+  block: Block;
+  onSave: (b: Block) => void;
+  onDelete: () => void;
+  onClose: () => void;
+};
+
+const toInput = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const fromInput = (s: string) => {
+  const [h, m] = s.split(":").map(Number);
+  return h * 60 + m;
+};
+
+export function Editor({ block, onSave, onDelete, onClose }: Props) {
+  const [draft, setDraft] = useState(block);
+  const title = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    title.current?.focus();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+
+  const save = () => {
+    const end = draft.end === 0 ? 24 * 60 : draft.end; // 12:00am end means midnight
+    if (end > draft.start) onSave({ ...draft, end });
+    else onSave({ ...draft, end: Math.min(24 * 60, draft.start + 15) });
+  };
+
+  return (
+    <div className="scrim" onPointerDown={onClose}>
+      <form className="sheet" onPointerDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <div className="sheet-grip" />
+        <input ref={title} className="title-input" placeholder="What are you doing?"
+          value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        <div className="row">
+          <label>
+            <span>Start</span>
+            <input type="time" step={300} value={toInput(draft.start)}
+              onChange={(e) => e.target.value && setDraft({ ...draft, start: fromInput(e.target.value) })} />
+          </label>
+          <label>
+            <span>End</span>
+            <input type="time" step={300} value={toInput(draft.end)}
+              onChange={(e) => e.target.value && setDraft({ ...draft, end: fromInput(e.target.value) })} />
+          </label>
+        </div>
+        <div className="swatches">
+          {COLORS.map((c) => (
+            <button type="button" key={c} aria-label={c}
+              className={`swatch c-${c}${draft.color === c ? " on" : ""}`}
+              onClick={() => setDraft({ ...draft, color: c })} />
+          ))}
+        </div>
+        <div className="row actions">
+          <button type="button" className="btn ghost danger" onClick={onDelete}>Delete</button>
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+  );
+}
