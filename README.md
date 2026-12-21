@@ -56,7 +56,12 @@ npm run build   # static build in dist/
 Data is saved on the device (localStorage) and works fully offline. Signing in
 (☁️) syncs it across devices.
 
-### Reminders
+### Appearance
+
+A calm neutral theme in light and dark. The 🌗 button in the bar cycles
+**Match system → Light → Dark** (per device). Block colours come from your palette
+either way.
+## Reminders
 
 Tap 🔕 in the bar to turn reminders on for this device (each device has its own
 settings, so your phone can remind you and your PC can stay quiet). Choose when:

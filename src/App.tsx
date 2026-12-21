@@ -16,6 +16,7 @@ import { usePinnedTags, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
 import { useReminderPrefs, useReminders } from "./notify";
 import { Reminders } from "./ReminderSheet";
+import { NEXT, THEME_ICON, THEME_LABEL, useTheme } from "./theme";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -78,6 +79,7 @@ export default function App() {
   const closePalettes = useCallback(() => setShowPalettes(false), []);
 
   // reminders: today's and tomorrow's events, whatever is on screen
+  const [theme, setTheme] = useTheme();
   const [remindPrefs, setRemindPrefs] = useReminderPrefs();
   const [showRemind, setShowRemind] = useState(false);
   const closeRemind = useCallback(() => setShowRemind(false), []);
@@ -152,6 +154,10 @@ export default function App() {
           <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
           </>}
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
+          <button className="icon-btn theme-btn" aria-label={`Appearance: ${THEME_LABEL[theme]}. Switch to ${THEME_LABEL[NEXT[theme]]}`}
+            title={`${THEME_LABEL[theme]} (tap for ${THEME_LABEL[NEXT[theme]].toLowerCase()})`} onClick={() => setTheme(NEXT[theme])}>
+            {THEME_ICON[theme]}
+          </button>
           <button className={`icon-btn remind-btn${remindPrefs.on ? " on" : ""}`} aria-label={`Reminders ${remindPrefs.on ? "on" : "off"}`}
             title={remindPrefs.on ? "Reminders on" : "Reminders"} onClick={() => setShowRemind(true)}>
             {remindPrefs.on ? "🔔" : "🔕"}
