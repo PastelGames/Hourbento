@@ -40,7 +40,7 @@ export function Editor({ block, tasks, onSave, onDelete, onClose }: Props) {
 
   return (
     <div className="scrim" onPointerDown={onClose}>
-      <form className="sheet" onPointerDown={(e) => e.stopPropagation()}
+      <form className="sheet" noValidate onPointerDown={(e) => e.stopPropagation()}
         onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="sheet-grip" />
         <input ref={title} className="title-input" placeholder="What are you doing?"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, dueLabel, parseTask, taskText, type Task } from "./tasks";
+import { allTags, byDue, dueLabel, nextDue, parseTask, repeatLabel, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -48,5 +48,31 @@ describe("due dates", () => {
     const mk = (id: string, due?: string, created = 0): Task => ({ id, title: id, tags: [], done: false, created, due });
     const order = [mk("none", undefined, 5), mk("late", "2026-12-30"), mk("soon", "2026-12-22"), mk("none2", undefined, 9)].sort(byDue);
     expect(order.map((t) => t.id)).toEqual(["soon", "late", "none2", "none"]);
+  });
+});
+
+describe("repeating", () => {
+  const today = "2026-12-21"; // Monday
+  it("steps from the due date", () => {
+    expect(nextDue("2026-12-21", { every: 1, unit: "day" }, today)).toBe("2026-12-22");
+    expect(nextDue("2026-12-21", { every: 1, unit: "week" }, today)).toBe("2026-12-28");
+    expect(nextDue("2026-12-21", { every: 2, unit: "week" }, today)).toBe("2027-01-04");
+    expect(nextDue("2026-12-24", { every: 1, unit: "day" }, today)).toBe("2026-12-25"); // ticked early
+  });
+  it("skips weekends for weekdays", () => {
+    expect(nextDue("2026-12-25", { every: 1, unit: "weekday" }, "2026-12-25")).toBe("2026-12-28"); // Fri -> Mon
+  });
+  it("keeps the day of the month, clamped", () => {
+    expect(nextDue("2027-01-31", { every: 1, unit: "month" }, "2027-01-31")).toBe("2027-02-28");
+    expect(nextDue("2027-02-28", { every: 1, unit: "month" }, "2027-02-28")).toBe("2027-03-28");
+    expect(nextDue("2026-12-21", { every: 1, unit: "year" }, today)).toBe("2027-12-21");
+  });
+  it("jumps past today when overdue", () => {
+    expect(nextDue("2026-12-15", { every: 1, unit: "day" }, today)).toBe("2026-12-22");
+    expect(nextDue("2026-12-16", { every: 1, unit: "week" }, today)).toBe("2026-12-23");
+  });
+  it("labels", () => {
+    expect(repeatLabel({ every: 1, unit: "weekday" })).toBe("Weekdays");
+    expect(repeatLabel({ every: 3, unit: "day" })).toBe("Every 3 days");
   });
 });

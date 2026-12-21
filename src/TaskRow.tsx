@@ -46,11 +46,13 @@ type Props = {
   /** A line under the title, e.g. where it's scheduled. */
   sub?: ReactNode;
   onTitleClick?: () => void;
+  /** Description, shown as a muted line under the title. */
+  desc?: string;
   /** Let the row be dragged onto the timeline. */
   draggable?: boolean;
 };
 
-export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable }: Props) {
+export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable, desc }: Props) {
   return (
     <div className={`task-row${task.done ? " done" : ""}${draggable ? " draggable" : ""}`} draggable={draggable}
       onDragStart={draggable ? (e) => {
@@ -67,6 +69,7 @@ export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable
           onKeyDown={(e) => onTitleClick && e.key === "Enter" && onTitleClick()}>
           {task.title}
         </span>
+        {desc && <span className="task-notes" onClick={onTitleClick}>{desc}</span>}
         {(task.tags.length > 0 || sub) && (
           <span className="task-meta">
             {task.tags.map((g) => <TagChip key={g} tag={g} />)}

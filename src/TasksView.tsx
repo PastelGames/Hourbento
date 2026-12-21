@@ -3,8 +3,9 @@ import * as db from "./db";
 import { dateKey, fmtTime } from "./store";
 import {
   allTags, byDue, dueLabel, parseTask, scheduleIndex, taskText,
-  PRIORITY_LABEL, type PinApi, type Priority, type Task, type TaskApi,
+  PRIORITY_LABEL, repeatLabel, type PinApi, type Priority, type Repeat, type RepeatUnit, type Task, type TaskApi,
 } from "./tasks";
+import { normalizeUrl, openUrl } from "./platform";
 import { TagChip, TaskRow } from "./TaskRow";
 
 export type Scope = "all" | "today" | "upcoming";
@@ -230,43 +231,105 @@ function AddTask({ filter, defaultDue, onAdd }: {
   );
 }
 
+const REPEATS: { key: string; label: string; r?: Repeat }[] = [
+  { key: "", label: "Doesn't repeat" },
+  { key: "1-day", label: "Daily", r: { every: 1, unit: "day" } },
+  { key: "1-weekday", label: "Weekdays", r: { every: 1, unit: "weekday" } },
+  { key: "1-week", label: "Weekly", r: { every: 1, unit: "week" } },
+  { key: "2-week", label: "Every 2 weeks", r: { every: 2, unit: "week" } },
+  { key: "1-month", label: "Monthly", r: { every: 1, unit: "month" } },
+  { key: "1-year", label: "Yearly", r: { every: 1, unit: "year" } },
+  { key: "custom", label: "Custom…" },
+];
+const repeatKey = (r?: Repeat) => (r ? `${r.every}-${r.unit}` : "");
+
+type Draft = { text: string; due: string; priority?: Priority; notes: string; url: string; repeat?: Repeat; custom: boolean };
+
 function Row({ task, api, where, showDue = true, draggable }: {
   task: Task; api: TaskApi; where: ReactNode; showDue?: boolean; draggable?: boolean;
 }) {
-  const [edit, setEdit] = useState<{ text: string; due: string; priority?: Priority } | null>(null);
+  const [edit, setEdit] = useState<Draft | null>(null);
   const form = useRef<HTMLFormElement>(null);
+
+  const startEdit = () => setEdit({
+    text: taskText(task), due: task.due ?? "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "",
+    repeat: task.repeat, custom: !!task.repeat && !REPEATS.some((x) => x.key === repeatKey(task.repeat)),
+  });
 
   const save = () => {
     if (!edit) return;
     const { title, tags, priority: typed } = parseTask(edit.text);
     if (title) {
       const next: Task = { ...task, title, tags };
-      if (edit.due) next.due = edit.due; else delete next.due;
       const p = typed ?? edit.priority;
-      if (p) next.priority = p; else delete next.priority;
+      const notes = edit.notes.trim();
+      const url = normalizeUrl(edit.url);
+      // a repeat counts from the due date, so it needs one
+      const due = edit.due || (edit.repeat ? dateKey(new Date()) : "");
+      for (const [k, v] of [["due", due], ["priority", p], ["notes", notes], ["url", url], ["repeat", edit.repeat]] as const) {
+        if (v) (next as Record<string, unknown>)[k] = v; else delete (next as Record<string, unknown>)[k];
+      }
       api.update(next);
     }
     setEdit(null);
   };
-  // save when focus leaves the whole edit form (not when moving to its date field)
+  // save when focus leaves the whole edit form (not when moving between its fields)
   const blur = (e: FocusEvent) => {
     if (!form.current?.contains(e.relatedTarget as Node)) save();
   };
 
   if (edit) {
+    const sel = edit.custom ? "custom" : repeatKey(edit.repeat);
     return (
-      <form ref={form} className="task-edit" onBlur={blur}
+      <form ref={form} className="task-edit" onBlur={blur} noValidate
         onSubmit={(e) => { e.preventDefault(); save(); }}
         onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setEdit(null))}>
         <input className="field" autoFocus value={edit.text} aria-label="Task and #tags"
           onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
+        <textarea className="field task-notes-input" rows={2} placeholder="Description" value={edit.notes}
+          aria-label="Description" onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
+        <div className="link-row">
+          <span className="link-icon" aria-hidden>🔗</span>
+          <input className="link-input" type="url" inputMode="url" placeholder="Add a link" value={edit.url}
+            aria-label="Link" onChange={(e) => setEdit({ ...edit, url: e.target.value })} />
+          {edit.url.trim() && (
+            <button type="button" className="btn ghost small" onClick={() => openUrl(normalizeUrl(edit.url))}>Open</button>
+          )}
+        </div>
         <div className="task-edit-row">
           <label className="due-field">
             <span>Due</span>
             <input type="date" value={edit.due} onChange={(e) => setEdit({ ...edit, due: e.target.value })} />
           </label>
-          {edit.due && <button type="button" className="btn ghost small" onClick={() => setEdit({ ...edit, due: "" })}>No date</button>}
+          {edit.due && !edit.repeat && <button type="button" className="btn ghost small" onClick={() => setEdit({ ...edit, due: "" })}>No date</button>}
+          <label className="due-field">
+            <span aria-hidden>🔁</span>
+            <select className="repeat-select" value={sel} aria-label="Repeat"
+              onChange={(e) => {
+                const k = e.target.value;
+                if (k === "custom") setEdit({ ...edit, custom: true, repeat: edit.repeat ?? { every: 3, unit: "day" } });
+                else setEdit({ ...edit, custom: false, repeat: REPEATS.find((x) => x.key === k)?.r });
+              }}>
+              {REPEATS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+            </select>
+          </label>
+          {edit.custom && edit.repeat && (
+            <span className="due-field">
+              every
+              <input type="number" min={1} max={365} className="repeat-n" value={edit.repeat.every} aria-label="Repeat every"
+                onChange={(e) => setEdit({ ...edit, repeat: { ...edit.repeat!, every: Math.max(1, Math.min(365, Number(e.target.value) || 1)) } })} />
+              <select className="repeat-select" value={edit.repeat.unit} aria-label="Repeat unit"
+                onChange={(e) => setEdit({ ...edit, repeat: { ...edit.repeat!, unit: e.target.value as RepeatUnit } })}>
+                <option value="day">days</option>
+                <option value="weekday">weekdays</option>
+                <option value="week">weeks</option>
+                <option value="month">months</option>
+                <option value="year">years</option>
+              </select>
+            </span>
+          )}
         </div>
+        {edit.repeat && !edit.due && <p className="hint repeat-hint">Starts today. Ticking it off makes the next one.</p>}
         <div className="task-edit-row">
           <div className="prio-seg" role="radiogroup" aria-label="Priority">
             {([undefined, 1, 2, 3] as (Priority | undefined)[]).map((p) => (
@@ -285,9 +348,21 @@ function Row({ task, api, where, showDue = true, draggable }: {
     );
   }
 
+  const meta: ReactNode[] = [];
+  if (showDue && task.due && !task.done) meta.push(<DueChip key="due" due={task.due} />);
+  if (task.repeat) meta.push(<span key="rep" className="repeat-chip" title="Repeats">🔁 {repeatLabel(task.repeat)}</span>);
+  if (task.url) meta.push(
+    <button key="url" type="button" className="task-link" title={task.url} aria-label={`Open link for ${task.title}`}
+      onClick={() => openUrl(task.url!)}>🔗 {linkHost(task.url)}</button>,
+  );
+  if (where) meta.push(<span key="where" style={{ display: "contents" }}>{where}</span>);
+
   return (
     <TaskRow task={task} onToggle={() => api.toggle(task.id)} draggable={draggable && !task.done}
-      sub={(showDue && task.due && !task.done) || where ? <>{showDue && task.due && !task.done && <DueChip due={task.due} />}{where}</> : undefined}
-      onTitleClick={() => setEdit({ text: taskText(task), due: task.due ?? "", priority: task.priority })} />
+      desc={task.notes} sub={meta.length ? <>{meta}</> : undefined} onTitleClick={startEdit} />
   );
 }
+
+const linkHost = (u: string) => {
+  try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "link"; }
+};

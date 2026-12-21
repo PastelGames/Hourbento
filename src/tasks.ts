@@ -19,11 +19,20 @@ export type Task = {
   due?: string;
   /** 1 = high, 2 = medium, 3 = low; none when unset. */
   priority?: Priority;
+  /** Description. */
+  notes?: string;
+  url?: string;
+  /** Repeating task: ticking it off makes the next one (see nextDue). */
+  repeat?: Repeat;
+  /** The next task this one made when it was ticked off (so un-ticking can undo it). */
+  spawned?: string;
   /** Deleted tasks stay as a marker so the deletion syncs. */
   deleted?: true;
 };
 
 export type Priority = 1 | 2 | 3;
+export type RepeatUnit = "day" | "weekday" | "week" | "month" | "year";
+export type Repeat = { every: number; unit: RepeatUnit };
 
 export const taskKey = (id: string) => `task-${id}`;
 const isTaskKey = (k: string) => k.startsWith("task-");
@@ -92,6 +101,29 @@ export function useTasks() {
     (id: string) => {
       const t = db.read<Task | null>(taskKey(id), null);
       if (!t || t.deleted) return;
+      if (!t.done && t.repeat) {
+        // This one stays done (blocks keep it ticked); the next one takes its place.
+        const today = dateKey(new Date());
+        const next: Task = {
+          ...t, id: newId(), done: false, created: Date.now(),
+          due: nextDue(t.due ?? today, t.repeat, today),
+        };
+        delete next.doneAt;
+        delete next.spawned;
+        put(next);
+        put({ ...t, done: true, doneAt: Date.now(), spawned: next.id });
+        return;
+      }
+      if (t.done && t.spawned) {
+        // Un-ticking: take back the next one, unless it was already done too.
+        const n = db.read<Task | null>(taskKey(t.spawned), null);
+        if (n && !n.deleted && !n.done) db.write(taskKey(n.id), { id: n.id, deleted: true });
+        const back: Task = { ...t, done: false };
+        delete back.doneAt;
+        delete back.spawned;
+        put(back);
+        return;
+      }
       put({ ...t, done: !t.done, doneAt: t.done ? undefined : Date.now() });
     },
     [put],
@@ -203,3 +235,52 @@ export function usePinnedTags() {
 }
 
 export type PinApi = ReturnType<typeof usePinnedTags>;
+// ---------- repeating ----------
+
+const fromKey = (k: string) => {
+  const [y, m, d] = k.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/** One step of a repeat from a date. Months keep the day, clamped to short months. */
+function step(d: Date, r: Repeat, anchorDay: number): Date {
+  const n = Math.max(1, Math.floor(r.every));
+  switch (r.unit) {
+    case "day": return addDays(d, n);
+    case "week": return addDays(d, 7 * n);
+    case "weekday": {
+      let x = d;
+      for (let i = 0; i < n; i++) do x = addDays(x, 1); while (x.getDay() === 0 || x.getDay() === 6);
+      return x;
+    }
+    case "month":
+    case "year": {
+      const months = r.unit === "month" ? n : 12 * n;
+      const y = d.getFullYear(), m = d.getMonth() + months;
+      const last = new Date(y, m + 1, 0).getDate();
+      return new Date(y, m, Math.min(anchorDay, last));
+    }
+  }
+}
+
+/**
+ * The next due date after ticking off a repeating task due on `due`:
+ * at least one step on, and after today (an overdue daily task doesn't
+ * leave a trail of overdue copies).
+ */
+export function nextDue(due: string, r: Repeat, today: string): string {
+  const anchorDay = fromKey(due).getDate();
+  let d = step(fromKey(due), r, anchorDay);
+  for (let i = 0; i < 5000 && dateKey(d) <= today; i++) d = step(d, r, anchorDay);
+  return dateKey(d);
+}
+
+const UNIT_WORD: Record<RepeatUnit, [string, string]> = {
+  day: ["day", "days"], weekday: ["weekday", "weekdays"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"],
+};
+
+/** "Daily", "Weekdays", "Weekly", "Every 2 weeks"... */
+export function repeatLabel(r: Repeat): string {
+  if (r.every === 1) return { day: "Daily", weekday: "Weekdays", week: "Weekly", month: "Monthly", year: "Yearly" }[r.unit];
+  return `Every ${r.every} ${UNIT_WORD[r.unit][1]}`;
+}

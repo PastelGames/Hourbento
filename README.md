@@ -68,6 +68,12 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
   and give it its own section in All tasks. ↑ ↓ reorder pinned tags. Pins sync.
 - **Due dates**: the 📅 button next to the new-task field, or tap a task to change
   its text, tags, due date and priority.
+- **Description and link**: tap a task to add them. The link shows under the task
+  (tap to open) and the description as a short grey line.
+- **Repeating**: tap a task and pick Daily, Weekdays, Weekly, Every 2 weeks,
+  Monthly, Yearly or a custom "every N days/weeks/…". Ticking one off keeps that one
+  as done (so blocks stay ticked) and makes the next one, counted from its due date
+  and always after today. Un-ticking it takes the next one back.
 - **Priority**: type `!1` (high), `!2` (medium) or `!3` (low), or use the ⚑ button.
   The checkbox shows it in red, orange or blue, and higher priority sorts first.
 - **Side by side**, drag a task onto a block to add it to that block, or onto empty
