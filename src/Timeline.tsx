@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { applyEdit, snap, type Block, type EditKind, type Mode } from "./engine";
+import type { CalEvent } from "./calendar";
+import { openUrl } from "./platform";
 import { COLORS, fmtTime, newId } from "./store";
 
 const HOUR_PX = 64;
@@ -25,19 +27,26 @@ type Drag = {
   alt: boolean;
 };
 
+export type DayEvent = CalEvent & { color: string; calendar: string };
+
 type Props = {
   blocks: Block[];
+  events: DayEvent[];
+  date: Date;
   mode: Mode;
   isToday: boolean;
   onChange: (b: Block[]) => void;
   onOpen: (id: string) => void;
+  onOpenEvent: (e: DayEvent) => void;
 };
 
-/** Side-by-side lanes for blocks that overlap (only happens in free mode). */
-function lanes(blocks: Block[]) {
-  const sorted = [...blocks].sort((a, b) => a.start - b.start || b.end - a.end);
+type Span = { id: string; start: number; end: number };
+
+/** Side-by-side lanes for anything that overlaps (free-mode blocks, calendar events). */
+function lanes(items: Span[]) {
+  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
   const out = new Map<string, { lane: number; of: number }>();
-  let cluster: Block[] = [];
+  let cluster: Span[] = [];
   let laneEnds: number[] = [];
   let clusterEnd = -1;
   const flush = () => {
@@ -58,7 +67,7 @@ function lanes(blocks: Block[]) {
   return out;
 }
 
-export function Timeline({ blocks, mode, isToday, onChange, onOpen }: Props) {
+export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen, onOpenEvent }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -67,7 +76,22 @@ export function Timeline({ blocks, mode, isToday, onChange, onOpen }: Props) {
   const [now, setNow] = useState(() => minutesNow());
 
   const shown = preview ?? blocks;
-  const layout = useMemo(() => lanes(shown), [shown]);
+
+  // Calendar events as minute spans on this day (clipped at midnight).
+  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const allDay = events.filter((e) => e.allDay);
+  const timed = useMemo(
+    () =>
+      events
+        .filter((e) => !e.allDay)
+        .map((e) => {
+          const start = clamp(Math.round((e.start.getTime() - dayStart) / 60000), 0, 24 * 60);
+          const end = clamp(Math.round((e.end.getTime() - dayStart) / 60000), 0, 24 * 60);
+          return { ev: e, id: `cal:${e.id}`, start, end: Math.max(end, start + 15) };
+        }),
+    [events, dayStart],
+  );
+  const layout = useMemo(() => lanes([...shown, ...timed]), [shown, timed]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(minutesNow()), 30_000);
@@ -250,6 +274,20 @@ export function Timeline({ blocks, mode, isToday, onChange, onOpen }: Props) {
   });
 
   return (
+    <div className="timeline">
+    {allDay.length > 0 && (
+      <div className="allday">
+        <span className="allday-label">all day</span>
+        <div className="allday-items">
+          {allDay.map((e) => (
+            <button key={e.id} className={`allday-chip c-${e.color}`} title={`${e.title} · ${e.calendar}`}
+              onClick={() => onOpenEvent(e)}>
+              {e.title}
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
     <div className="scroll" ref={scrollRef}>
       <div className="grid" ref={gridRef} style={{ height: 24 * HOUR_PX }}
         onPointerDown={(e) => begin(e, "create", newId())}>
@@ -264,6 +302,29 @@ export function Timeline({ blocks, mode, isToday, onChange, onOpen }: Props) {
           </div>
         )}
         <div className="lane-area">
+          {timed.map(({ ev, id, start, end }) => {
+            const l = layout.get(id) ?? { lane: 0, of: 1 };
+            const h = (end - start) * PX_PER_MIN;
+            return (
+              <div key={id} className={`event c-${ev.color}${h < 34 ? " tiny" : ""}`}
+                style={{
+                  top: start * PX_PER_MIN,
+                  height: h,
+                  left: `${(l.lane / l.of) * 100}%`,
+                  width: `calc(${100 / l.of}% - 4px)`,
+                }}
+                title={`${ev.title} · ${ev.calendar}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onOpenEvent(ev)}>
+                <div className="block-body">
+                  <span className="block-title">{ev.title}</span>
+                  <span className="block-time">
+                    {fmtClock(ev.start)} – {fmtClock(ev.end)}{ev.location ? ` · ${ev.location}` : ""}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
           {shown.map((b) => {
             const l = layout.get(b.id) ?? { lane: 0, of: 1 };
             const h = (b.end - b.start) * PX_PER_MIN;
@@ -282,7 +343,15 @@ export function Timeline({ blocks, mode, isToday, onChange, onOpen }: Props) {
                 <div className="block-body">
                   <span className="block-title">{b.title || "Untitled"}</span>
                   <span className="block-time">{fmtTime(b.start)} – {fmtTime(b.end)}</span>
+                  {b.notes && h >= 70 && <span className="block-notes">{b.notes}</span>}
                 </div>
+                {b.url && (
+                  <button className="block-link" aria-label="Open link" title={b.url}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); openUrl(b.url!); }}>
+                    🔗
+                  </button>
+                )}
                 <div className="handle bottom" onPointerDown={(e) => begin(e, "resize-end", b.id)} />
               </div>
             );
@@ -290,8 +359,11 @@ export function Timeline({ blocks, mode, isToday, onChange, onOpen }: Props) {
         </div>
       </div>
     </div>
+    </div>
   );
 }
+
+const fmtClock = (d: Date) => fmtTime(d.getHours() * 60 + d.getMinutes());
 
 function minutesNow() {
   const d = new Date();

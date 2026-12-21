@@ -2,7 +2,10 @@ import { useCallback, useState } from "react";
 import type { Block, Mode } from "./engine";
 import { Editor } from "./Editor";
 import { dateKey, newId, useDay, useMode } from "./store";
-import { Timeline } from "./Timeline";
+import { Timeline, type DayEvent } from "./Timeline";
+import { useCalendars, useDayEvents } from "./calendar";
+import { Calendars } from "./Calendars";
+import { EventSheet } from "./EventSheet";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -35,6 +38,13 @@ export default function App() {
 
   const close = useCallback(() => setOpenId(null), []);
 
+  const cals = useCalendars();
+  const events = useDayEvents(cals.sources, cals.feeds, date);
+  const [showCals, setShowCals] = useState(false);
+  const [openEvent, setOpenEvent] = useState<DayEvent | null>(null);
+  const closeCals = useCallback(() => setShowCals(false), []);
+  const closeEvent = useCallback(() => setOpenEvent(null), []);
+
   return (
     <div className="app">
       <header className="bar">
@@ -49,6 +59,7 @@ export default function App() {
           <button className="icon-btn" aria-label="Previous day" onClick={() => shift(-1)}>‹</button>
           <button className={`chip${isToday ? " on" : ""}`} onClick={() => setDate(new Date())}>Today</button>
           <button className="icon-btn" aria-label="Next day" onClick={() => shift(1)}>›</button>
+          <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
         </nav>
         <div className="seg" role="radiogroup" aria-label="Drag mode">
           {MODES.map((m) => (
@@ -61,7 +72,8 @@ export default function App() {
       </header>
 
       <main className="card">
-        <Timeline blocks={blocks} mode={mode} isToday={isToday} onChange={setBlocks} onOpen={setOpenId} />
+        <Timeline blocks={blocks} events={events} date={date} mode={mode} isToday={isToday}
+          onChange={setBlocks} onOpen={setOpenId} onOpenEvent={setOpenEvent} />
       </main>
 
       <button className="fab" aria-label="Add block" onClick={addNow}>+</button>
@@ -71,6 +83,8 @@ export default function App() {
           onSave={(b) => { setBlocks(blocks.map((x) => (x.id === b.id ? b : x))); close(); }}
           onDelete={() => { setBlocks(blocks.filter((x) => x.id !== open.id)); close(); }} />
       )}
+      {showCals && <Calendars {...cals} onClose={closeCals} />}
+      {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
     </div>
   );
 }

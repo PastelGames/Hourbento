@@ -18,7 +18,15 @@ npm run build   # static build in dist/
   On touch: long-press empty space, or tap **+**.
 - **Move**: drag a block. On touch, long-press it first (so the day can still scroll).
 - **Resize**: drag the top or bottom edge.
-- **Edit / delete**: tap a block.
+- **Edit / delete**: tap a block. Each block can have notes and a link; the 🔗
+  button on the block opens the link in your browser.
+- **Calendars** (📅 in the top bar): add a calendar's ICS link and its events show
+  up read-only (striped, dashed outline). Tap one for details. Feeds refresh every
+  15 minutes and the last copy is kept for offline use. Your blocks don't push
+  calendar events; they share the space side by side.
+  - Google: Calendar settings → your calendar → *Secret address in iCal format*
+  - iCloud: share the calendar → *Public Calendar* → copy the `webcal://` link
+  - Outlook: Settings → Calendar → Shared calendars → *Publish a calendar* → ICS link
 - **Modes** (top right):
   - **Push**: blocks in the way slide along, cascading.
   - **Shrink**: blocks in the way get shorter, then slide once they hit 15 min.
@@ -33,6 +41,10 @@ Data is saved per day in the browser's localStorage.
 - `src/Timeline.tsx`: the day grid and pointer handling (mouse, pen, touch)
 - `src/Editor.tsx`: edit sheet
 - `src/store.ts`: persistence helpers
+- `src/calendar.ts`: ICS fetching and parsing, recurring events (tested in `src/calendar.test.ts`)
+- `src/platform.ts`: browser vs. Tauri differences (opening links, cross-site fetch).
+  In `npm run dev` feeds go through a localhost-only proxy in `vite.config.ts`;
+  the app uses the Tauri HTTP plugin.
 
 ## Native apps (Tauri 2)
 

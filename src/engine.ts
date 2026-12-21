@@ -14,6 +14,8 @@ export type Block = {
   start: number; // minutes from midnight
   end: number;
   color: string;
+  notes?: string;
+  url?: string;
 };
 
 export type Mode = "push" | "shrink" | "free";

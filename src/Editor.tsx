@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Block } from "./engine";
+import { normalizeUrl, openUrl } from "./platform";
 import { COLORS } from "./store";
 
 type Props = {
@@ -27,9 +28,11 @@ export function Editor({ block, onSave, onDelete, onClose }: Props) {
   }, [onClose]);
 
   const save = () => {
-    const end = draft.end === 0 ? 24 * 60 : draft.end; // 12:00am end means midnight
-    if (end > draft.start) onSave({ ...draft, end });
-    else onSave({ ...draft, end: Math.min(24 * 60, draft.start + 15) });
+    let end = draft.end === 0 ? 24 * 60 : draft.end; // 12:00am end means midnight
+    if (end <= draft.start) end = Math.min(24 * 60, draft.start + 15);
+    const notes = draft.notes?.trim() || undefined;
+    const url = normalizeUrl(draft.url ?? "") || undefined;
+    onSave({ ...draft, end, notes, url });
   };
 
   return (
@@ -50,6 +53,18 @@ export function Editor({ block, onSave, onDelete, onClose }: Props) {
             <input type="time" step={300} value={toInput(draft.end)}
               onChange={(e) => e.target.value && setDraft({ ...draft, end: fromInput(e.target.value) })} />
           </label>
+        </div>
+        <textarea className="notes-input" placeholder="Notes" rows={3}
+          value={draft.notes ?? ""} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
+        <div className="link-row">
+          <span className="link-icon" aria-hidden>🔗</span>
+          <input className="link-input" type="url" inputMode="url" placeholder="Add a link"
+            value={draft.url ?? ""} onChange={(e) => setDraft({ ...draft, url: e.target.value })} />
+          {draft.url?.trim() && (
+            <button type="button" className="btn ghost small" onClick={() => openUrl(normalizeUrl(draft.url!))}>
+              Open
+            </button>
+          )}
         </div>
         <div className="swatches">
           {COLORS.map((c) => (
