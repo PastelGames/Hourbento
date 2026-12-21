@@ -8,11 +8,8 @@ import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
 import { PaletteContext, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
-import { captureWeek, tplKey } from "./template";
 import { useSeries } from "./useSeries";
-import { isWeekSeries } from "./series";
 import type { RepeatInfo } from "./Editor";
-import { WeekTemplate, weekOf } from "./WeekTemplate";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
 import { usePinnedTags, useTasks } from "./tasks";
@@ -21,6 +18,9 @@ import { useSavedFilters } from "./filters";
 import { unlinked } from "./series";
 import { useReminderPrefs, useReminders } from "./notify";
 import { Reminders } from "./ReminderSheet";
+import { usePomodoro } from "./usePomodoro";
+import { PomodoroSheet } from "./PomodoroSheet";
+import { clock } from "./pomodoro";
 import { NEXT, THEME_ICON, THEME_LABEL, useTheme } from "./theme";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
@@ -32,16 +32,12 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 export default function App() {
   const [date, setDate] = useState(() => new Date());
   const [view, setView] = useView();
-  // Editing the default week: the week view, showing the template days.
-  const [editingTpl, setEditingTpl] = useState(false);
-  const [showTpl, setShowTpl] = useState(false);
-  const closeTpl = useCallback(() => setShowTpl(false), []);
-  const week = view === "week" || editingTpl;
+  const week = view === "week";
   const [mode, setMode] = useMode();
   const store = useBlockStore();
 
   const todayKey = dateKey(new Date());
-  const first = editingTpl ? startOfWeek(new Date()) : week ? startOfWeek(date) : date;
+  const first = week ? startOfWeek(date) : date;
   const count = week ? 7 : 1;
 
   const cals = useCalendars();
@@ -50,11 +46,11 @@ export default function App() {
     () =>
       Array.from({ length: count }, (_, i) => {
         const d = addDays(first, i);
-        const key = editingTpl ? tplKey(d.getDay()) : dateKey(d);
-        return { date: d, key, blocks: store.get(key), events: editingTpl ? [] : events[i] };
+        const key = dateKey(d);
+        return { date: d, key, blocks: store.get(key), events: events[i] };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dateKey(first), count, store.get, events, editingTpl],
+    [dateKey(first), count, store.get, events],
   );
 
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
@@ -71,7 +67,7 @@ export default function App() {
   const [syncedOnce, setSyncedOnce] = useState(false);
   useEffect(() => { if (account.status.state === "synced") setSyncedOnce(true); }, [account.status.state]);
   const canFill = account.ready && (!account.email || syncedOnce);
-  const series = useSeries(store.setDays, canFill && !editingTpl, dateKey(addDays(first, count - 1)));
+  const series = useSeries(store.setDays, canFill, dateKey(addDays(first, count - 1)));
   const [showAccount, setShowAccount] = useState(false);
   const closeAccount = useCallback(() => setShowAccount(false), []);
 
@@ -81,7 +77,7 @@ export default function App() {
   const [panesPref, setPanes] = usePanes();
   const canSplit = useWide(960);
   // side by side needs room; on a narrow window "both" shows the time blocks
-  const panes: Panes = editingTpl ? "plan" : panesPref === "both" && !canSplit ? "plan" : panesPref;
+  const panes: Panes = panesPref === "both" && !canSplit ? "plan" : panesPref;
   const showPlan = panes !== "tasks";
   const showTaskPane = panes !== "plan";
 
@@ -91,6 +87,16 @@ export default function App() {
 
   // reminders: today's and tomorrow's events, whatever is on screen
   const [theme, setTheme] = useTheme();
+  const pomo = usePomodoro();
+  const [showPomo, setShowPomo] = useState(false);
+  const closePomo = useCallback(() => setShowPomo(false), []);
+  const pt = pomo.timer;
+  const pomoPill = pt.phase === "focus" ? { icon: "🍅", text: clock(pt.end - (pt.pausedAt ?? pomo.now)), cls: "focus" }
+    : pt.phase === "break" ? { icon: "☕", text: clock(pt.end - (pt.pausedAt ?? pomo.now)), cls: "break" }
+    : pt.phase === "ended" ? { icon: "🍅", text: "Done", cls: "ended" } : null;
+  // what's planned right now: the timer suggests it as the label
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const nowBlock = store.get(todayKey).find((b) => b.start <= nowMin && b.end > nowMin && b.title.trim());
   const [remindPrefs, setRemindPrefs] = useReminderPrefs();
   const [showRemind, setShowRemind] = useState(false);
   const closeRemind = useCallback(() => setShowRemind(false), []);
@@ -102,16 +108,8 @@ export default function App() {
   /** How the open block repeats, for the editor. */
   const repeatInfo = (sid?: string): RepeatInfo => {
     if (!sid) return { kind: "none" };
-    if (isWeekSeries(sid) && findTpl(sid)) return { kind: "week" };
     const s = series.state?.list.find((x) => x.id === sid);
     return s ? { kind: "series", rule: s.rule, from: s.from } : { kind: "none" };
-  };
-  const findTpl = (sid: string) => {
-    for (let d = 0; d < 7; d++) {
-      const block = store.get(tplKey(d)).find((b) => `w${b.id}` === sid);
-      if (block) return { key: tplKey(d), block };
-    }
-    return null;
   };
 
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
@@ -134,7 +132,7 @@ export default function App() {
   const addNow = () => {
     // into today if it's on screen, otherwise the selected day
     const target = inView ? new Date() : date;
-    const key = editingTpl ? tplKey(date.getDay()) : dateKey(target);
+    const key = dateKey(target);
     const now = new Date();
     const start = key === todayKey ? Math.min(23 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15) : 9 * 60;
     const b: Block = { id: newId(), title: "", start, end: Math.min(24 * 60, start + 60), color: "0" };
@@ -142,15 +140,11 @@ export default function App() {
     setOpen({ key, id: b.id });
   };
 
-  // the week the template sheet applies to: the one on screen (or around the selected day)
-  const tplDates = weekOf(startOfWeek(date));
 
   const openTasks = Object.values(tasks.tasks).filter((t) => !t.done);
   const dueToday = openTasks.filter((t) => t.due && t.due <= todayKey).length;
   const title = panes === "tasks"
     ? { main: "Tasks", sub: `${openTasks.length} open${dueToday ? ` · ${dueToday} due today` : ""}` }
-    : editingTpl
-    ? { main: "Default week", sub: "Your usual week, ready to drop into any week" }
     : week
     ? weekTitle(first, addDays(first, 6))
     : { main: date.toLocaleDateString(undefined, { weekday: "long" }),
@@ -158,7 +152,7 @@ export default function App() {
 
   return (
     <PaletteContext.Provider value={palettes.active}>
-    <div className={`app${week || panes === "both" ? " wide" : ""}${editingTpl ? " tpl-mode" : ""} panes-${panes}`}>
+    <div className={`app${week || panes === "both" ? " wide" : ""} panes-${panes}`}>
       <header className="bar">
         <div className="brand">
           <span className="logo">🌸</span>
@@ -168,17 +162,18 @@ export default function App() {
           </div>
         </div>
         <nav className="day-nav">
-          {editingTpl ? (
-            <button className="chip on" onClick={() => { setEditingTpl(false); setShowTpl(true); }}>Done editing</button>
-          ) : (<>
+          <>
           {showPlan && <>
           <button className="icon-btn" aria-label={week ? "Previous week" : "Previous day"} onClick={() => go(-1)}>‹</button>
           <button className={`chip${inView ? " on" : ""}`} onClick={() => setDate(new Date())}>Today</button>
           <button className="icon-btn" aria-label={week ? "Next week" : "Next day"} onClick={() => go(1)}>›</button>
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
-          <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
           </>}
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
+          <button className={`icon-btn pomo-btn${pomoPill ? " running " + pomoPill.cls : ""}`} onClick={() => setShowPomo(true)}
+            aria-label={pomoPill ? `Pomodoro: ${pomoPill.text}` : "Pomodoro timer"} title="Pomodoro">
+            {pomoPill ? <><span aria-hidden>{pomoPill.icon}</span><span className="pomo-pill-time">{pomoPill.text}</span></> : "🍅"}
+          </button>
           <button className="icon-btn theme-btn" aria-label={`Appearance: ${THEME_LABEL[theme]}. Switch to ${THEME_LABEL[NEXT[theme]]}`}
             title={`${THEME_LABEL[theme]} (tap for ${THEME_LABEL[NEXT[theme]].toLowerCase()})`} onClick={() => setTheme(NEXT[theme])}>
             {THEME_ICON[theme]}
@@ -193,9 +188,9 @@ export default function App() {
               ☁️<span className={`sync-dot s-${account.status.state}`} />
             </button>
           )}
-          </>)}
+          </>
         </nav>
-        {!editingTpl && <div className="seg pane-seg" role="radiogroup" aria-label="Show">
+        {<div className="seg pane-seg" role="radiogroup" aria-label="Show">
           {([["plan", "Plan"], ["tasks", "Tasks"], ...(canSplit ? [["both", "Both"]] : [])] as [Panes, string][]).map(([p, label]) => (
             <button key={p} role="radio" aria-checked={panes === p} className={panes === p ? "on" : ""}
               title={p === "both" ? "Time blocks and tasks side by side" : undefined} onClick={() => setPanes(p)}>
@@ -203,7 +198,7 @@ export default function App() {
             </button>
           ))}
         </div>}
-        {!editingTpl && showPlan && <div className="seg view-seg" role="radiogroup" aria-label="View">
+        {showPlan && <div className="seg view-seg" role="radiogroup" aria-label="View">
           {(["day", "week"] as const).map((v) => (
             <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""}
               onClick={() => setView(v)}>
@@ -228,7 +223,7 @@ export default function App() {
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
           tasks={tasks.tasks} onToggleTask={tasks.toggle}
-          onPickDay={editingTpl ? undefined : (d) => { setDate(d); setView("day"); }} />
+          onPickDay={(d) => { setDate(d); setView("day"); }} />
       </main>}
       {showTaskPane && (
         <aside className="card tasks-pane" aria-label="Tasks">
@@ -242,44 +237,37 @@ export default function App() {
 
       {open && openBlock && (
         <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate}
-          dayKey={editingTpl ? undefined : open.key} repeat={editingTpl ? undefined : repeatInfo(openBlock.series)}
+          dayKey={open.key} repeat={repeatInfo(openBlock.series)}
+          pomo={{
+            logged: !!pomo.blockLog(openBlock.id, open.key),
+            onFocus: (b) => {
+              store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === b.id ? b : x)) });
+              if (pomo.timer.phase !== "focus") pomo.startFocus(b.title, b.id);
+              close(); setShowPomo(true);
+            },
+            onLog: (b) => pomo.logBlock(b, open.key),
+            onUnlog: () => { const l = pomo.blockLog(openBlock.id, open.key); if (l) pomo.removeLog(open.key, l.id); },
+          }}
           onSave={(b, scope) => {
             const put = (nb: typeof b) => store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === nb.id ? nb : x)) });
             if (!scope || scope.kind === "one") put(b);
             else if (scope.kind === "make") series.repeat(b, open.key, scope.rule);
-            else if (scope.kind === "later") series.changeFrom(b.series!, open.key, b, scope.rule);
-            else {
-              // change the default week's block too (its future, untouched weeks follow)
-              const t = findTpl(b.series!);
-              if (t) store.setDays({ [t.key]: store.get(t.key).map((x) => (x.id === t.block.id ? { ...x, title: b.title, color: b.color, start: b.start, end: b.end, notes: b.notes, url: b.url } : x)) });
-              put(b);
-            }
+            else series.changeFrom(b.series!, open.key, b, scope.rule);
             close();
           }}
           onDelete={(scope) => {
             if (scope === "later" && openBlock.series) series.deleteFrom(openBlock.series, open.key, open.id);
-            else {
-              if (scope === "week" && openBlock.series) {
-                const t = findTpl(openBlock.series);
-                if (t) store.setDays({ [t.key]: store.get(t.key).filter((x) => x.id !== t.block.id) });
-              }
-              store.setDays({ [open.key]: store.get(open.key).filter((x) => x.id !== open.id) });
-            }
+            else store.setDays({ [open.key]: store.get(open.key).filter((x) => x.id !== open.id) });
             close();
           }} />
       )}
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
       {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
+      {showPomo && <PomodoroSheet pomo={pomo} onClose={closePomo}
+        suggestion={pt.phase === "focus" ? undefined : nowBlock ? { label: nowBlock.title.trim(), blockId: nowBlock.id } : undefined} />}
       {showRemind && <Reminders prefs={remindPrefs} onChange={setRemindPrefs} upcoming={upcomingReminders} onClose={closeRemind} />}
       {showAccount && <Account account={account} onClose={closeAccount} />}
-      {showTpl && (
-        <WeekTemplate get={store.get} dates={tplDates} onClose={closeTpl}
-          repeatsFrom={series.state?.weekFrom} waiting={!canFill}
-          onEdit={() => { setShowTpl(false); setEditingTpl(true); }}
-          onSaveWeek={() => store.setDays(captureWeek(tplDates, store.get))}
-          onStartNow={series.startWeekNow} />
-      )}
     </div>
     </PaletteContext.Provider>
   );

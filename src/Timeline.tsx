@@ -364,7 +364,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                       <span className="dom">{day.date.getDate()}</span>
                     </button>
                   ) : (
-                    // template week: weekday names only
+                    // no day picker: weekday names only
                     <div className="day-label weekday-only">
                       <span className="dow">{day.date.toLocaleDateString(undefined, { weekday: "short" })}</span>
                     </div>

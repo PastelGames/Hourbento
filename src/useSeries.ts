@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
-import { emptyState, plan, plusDays, unlinked, type Regen, type RepeatRule, type Series, type SeriesState } from "./series";
+import { adoptWeek, emptyState, plan, plusDays, unlinked, type Regen, type RepeatRule, type Series, type SeriesState } from "./series";
 import { addDays, dateKey, newId, startOfWeek, type DayUpdates } from "./store";
-import { tplKey } from "./template";
 
 const KEY = "series";
 const AHEAD_DAYS = 42;
 const read = () => db.read<SeriesState | null>(KEY, null);
-const tplNow = () => [0, 1, 2, 3, 4, 5, 6].map((d) => db.read<Block[]>(tplKey(d), []));
+// the old default week, converted to weekly repeats the first time this runs
+const TPL = [0, 1, 2, 3, 4, 5, 6].map((d) => `tpl-${d}`);
+const tplNow = () => TPL.map((k) => db.read<Block[]>(k, []));
 const day = (k: string) => db.read<Block[]>(k, []);
 
 /**
@@ -27,12 +28,18 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     if (!opts.current.enabled) return;
     const now = new Date();
     const today = dateKey(now);
-    // first run here: the default week starts repeating next week (this week keeps what's planned)
-    const cur = base ?? read() ?? emptyState(dateKey(addDays(startOfWeek(now), 7)));
+    let cur = base ?? read() ?? emptyState();
+    const tpl = tplNow();
+    if (tpl.some((d) => d.length) || cur.week || cur.weekFrom) {
+      // the default week starts next week, unless it was already repeating
+      cur = adoptWeek(cur, tpl, dateKey(addDays(startOfWeek(now), 7)));
+      const cleared = Object.fromEntries(TPL.filter((_, i) => tpl[i].length).map((k) => [k, [] as Block[]]));
+      if (Object.keys(cleared).length) setDays(cleared);
+    }
     const ahead = dateKey(addDays(now, AHEAD_DAYS));
     const cap = dateKey(addDays(now, 366));
     const want = opts.current.viewUntil > cap ? cap : opts.current.viewUntil;
-    const r = plan(cur, day, tplNow(), today, want > ahead ? want : ahead, regen);
+    const r = plan(cur, day, today, want > ahead ? want : ahead, regen);
     if (Object.keys(r.updates).length) setDays(r.updates);
     if (JSON.stringify(r.state) !== JSON.stringify(read())) db.write(KEY, r.state);
     setState(r.state);
@@ -52,7 +59,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     return () => { unsub(); document.removeEventListener("visibilitychange", wake); window.clearInterval(hourly); window.clearTimeout(t); };
   }, [run]);
 
-  const current = () => read() ?? emptyState(dateKey(addDays(startOfWeek(new Date()), 7)));
+  const current = () => read() ?? emptyState();
   const putBlock = (key: string, b: Block) => setDays({ [key]: day(key).map((x) => (x.id === b.id ? b : x)) });
 
   /** Make a plain block repeat, starting on its day. */
@@ -101,20 +108,6 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setDays, run]);
 
-  /** The default week repeats from today on, not just next week. */
-  const startWeekNow = useCallback(() => {
-    const st = current();
-    const today = dateKey(new Date());
-    if (!st.weekFrom || st.weekFrom <= today) return;
-    // blocks already seen start from today too
-    const week = Object.fromEntries(Object.entries(st.week).map(([id, w]) => [id, { ...w, from: w.from > today ? today : w.from }]));
-    const filled = { ...st.filled };
-    // refill from today (days that already have their block are skipped)
-    for (const id of Object.keys(week)) delete filled[id];
-    run([], { ...st, weekFrom: today, week, filled });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run]);
-
-  return { state, repeat, changeFrom, deleteFrom, startWeekNow };
+  return { state, repeat, changeFrom, deleteFrom };
 }
 export type SeriesApi = ReturnType<typeof useSeries>;

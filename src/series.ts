@@ -7,8 +7,6 @@
 // occurrence keeps it deleted. Changing a series replaces the occurrences you
 // haven't touched; ones you moved or edited by hand (`edited`) stay as they are.
 //
-// The default week (tpl-0 … tpl-6) is a set of weekly series too: each of its
-// blocks repeats every week on its weekday.
 
 import type { Block } from "./engine";
 import type { DayUpdates } from "./store";
@@ -43,15 +41,14 @@ export type Series = {
 export type SeriesState = {
   /** Series made from blocks ("repeat this"). */
   list: Series[];
-  /** Default-week blocks seen so far: what they looked like, and when they started repeating. */
-  week: Record<string, { sig: string; from: string }>;
-  /** The default week repeats from this day on (set when this first ran: the next week). */
+  /** Left over from the old default week; only read once, to convert it. */
+  week?: Record<string, { sig: string; from: string }>;
   weekFrom?: string;
-  /** For each series, the last day that has been filled. */
+  /** Each series is filled up to (and including) this day. */
   filled: Record<string, string>;
 };
 
-export const emptyState = (weekFrom?: string): SeriesState => ({ list: [], week: {}, filled: {}, ...(weekFrom ? { weekFrom } : {}) });
+export const emptyState = (): SeriesState => ({ list: [], filled: {} });
 
 // ---------- dates (as day keys, counted in UTC so clock changes don't matter) ----------
 
@@ -126,44 +123,39 @@ export function nthOf(key: string): { nth: number; last: boolean; dow: number } 
 
 export const occurrenceId = (seriesId: string, key: string) => `${seriesId}_${key.replace(/-/g, "")}`;
 
-/** Default-week block ids become series ids with this prefix. */
-export const weekSeriesId = (blockId: string) => `w${blockId}`;
-export const isWeekSeries = (id: string) => id.startsWith("w");
-
-const sig = (b: Block, weekday: number) => JSON.stringify([weekday, b.title, b.color, b.start, b.end, b.notes ?? "", b.url ?? ""]);
-
-/** The default week as series (only once it has a start day). */
-export function weekSeries(state: SeriesState, tpl: Block[][]): Series[] {
-  if (!state.weekFrom) return [];
-  const out: Series[] = [];
+/**
+ * The old default week (tpl-0 … tpl-6) becomes ordinary weekly series. Each
+ * keeps its id ("w" + block id) and start day, so weeks already filled stay
+ * linked. Blocks it never got round to start on `firstDay`.
+ */
+export function adoptWeek(state: SeriesState, tpl: Block[][], firstDay: string): SeriesState {
+  const { week = {}, weekFrom, ...st } = structuredClone(state);
   tpl.forEach((blocks, weekday) => {
     for (const b of blocks) {
-      const id = weekSeriesId(b.id);
-      const from = state.week[id]?.from;
-      if (!from) continue;
-      out.push({
-        id, title: b.title, color: b.color, start: b.start, end: b.end, from,
+      const id = `w${b.id}`;
+      if (st.list.some((s) => s.id === id)) continue;
+      st.list.push({
+        id, title: b.title, color: b.color, start: b.start, end: b.end,
+        from: week[id]?.from ?? maxKey(weekFrom ?? firstDay, firstDay),
         ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
         rule: { freq: "week", every: 1, days: [weekday] },
       });
     }
   });
-  return out;
+  return st;
 }
 
 export type Regen = { id: string; from: string; remove?: boolean };
 
 /**
  * Bring repeating blocks up to date, up to `until`:
- *  1. notice default-week blocks that were added, changed or removed;
- *  2. take away untouched occurrences of changed series (from their change day);
- *  3. fill days that haven't been filled yet.
+ *  1. take away untouched occurrences of changed series (from their change day);
+ *  2. fill days that haven't been filled yet.
  * Returns the new state and the days that change. `today` is a day key.
  */
 export function plan(
   state: SeriesState,
   get: (key: string) => Block[],
-  tpl: Block[][],
   today: string,
   until: string,
   regen: Regen[] = [],
@@ -171,35 +163,11 @@ export function plan(
   const st: SeriesState = structuredClone(state);
   const updates: DayUpdates = {};
   const day = (k: string) => updates[k] ?? get(k);
-  const tomorrow = plusDays(today, 1);
+  void today;
   const todo = [...regen];
 
-  // 1. the default week
-  if (st.weekFrom) {
-    const seen = new Set<string>();
-    tpl.forEach((blocks, weekday) => {
-      for (const b of blocks) {
-        const id = weekSeriesId(b.id);
-        seen.add(id);
-        const s = sig(b, weekday);
-        const prev = st.week[id];
-        if (!prev) st.week[id] = { sig: s, from: maxKey(st.weekFrom!, today) };
-        else if (prev.sig !== s) {
-          // changes apply from tomorrow; today stays as it is
-          todo.push({ id, from: maxKey(prev.from, tomorrow) });
-          prev.sig = s;
-        }
-      }
-    });
-    for (const id of Object.keys(st.week)) {
-      if (seen.has(id)) continue;
-      todo.push({ id, from: maxKey(st.week[id].from, tomorrow), remove: true });
-      delete st.week[id];
-    }
-  }
-
-  // 2. take away untouched occurrences
-  const all = [...st.list, ...weekSeries(st, tpl)];
+  // 1. take away untouched occurrences
+  const all = st.list;
   for (const r of todo) {
     const last = st.filled[r.id];
     if (last) {
@@ -212,7 +180,7 @@ export function plan(
     else if (last && last >= r.from) st.filled[r.id] = plusDays(r.from, -1);
   }
 
-  // 3. fill
+  // 2. fill
   for (const s of all) {
     const start = st.filled[s.id] ? plusDays(st.filled[s.id], 1) : s.from;
     const end = s.until && s.until < until ? s.until : until;
@@ -235,7 +203,7 @@ export function plan(
 
   // forget series that have ended and been filled
   st.list = st.list.filter((s) => !s.until || s.until >= s.from);
-  for (const id of Object.keys(st.filled)) if (!st.list.some((x) => x.id === id) && !st.week[id]) delete st.filled[id];
+  for (const id of Object.keys(st.filled)) if (!st.list.some((x) => x.id === id)) delete st.filled[id];
   return { state: st, updates };
 }
 

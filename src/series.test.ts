@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./engine";
-import { emptyState, markEdited, nthOf, occurs, plan, ruleLabel, weekSeriesId, type RepeatRule, type Series } from "./series";
+import { emptyState, markEdited, nthOf, occurs, plan, ruleLabel, adoptWeek, type RepeatRule, type Series } from "./series";
 
 const s = (rule: RepeatRule, from = "2026-12-21", extra: Partial<Series> = {}): Series =>
   ({ id: "s1", title: "Gym", color: "1", start: 420, end: 480, from, rule, ...extra });
@@ -8,7 +8,6 @@ const on = (x: Series, keys: string[]) => keys.filter((k) => occurs(x, k));
 const days = (from: string, n: number) => Array.from({ length: n }, (_, i) => new Date(Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8) + i)).toISOString().slice(0, 10));
 const blk = (id: string, start: number, extra: Partial<Block> = {}): Block => ({ id, title: id, start, end: start + 60, color: "0", ...extra });
 const store = (m: Record<string, Block[]>) => (k: string) => m[k] ?? [];
-const noTpl: Block[][] = [[], [], [], [], [], [], []];
 
 describe("rules", () => {
   // Mon 21 Dec 2026
@@ -45,18 +44,18 @@ describe("filling days", () => {
   const weekly = s({ freq: "week", every: 1, days: [1] });
   it("fills occurrences up to a day, once", () => {
     const st = { ...emptyState(), list: [weekly] };
-    const r = plan(st, store({}), noTpl, "2026-12-21", "2027-01-04");
+    const r = plan(st, store({}), "2026-12-21", "2027-01-04");
     expect(Object.keys(r.updates)).toEqual(["2026-12-21", "2026-12-28", "2027-01-04"]);
     expect(r.updates["2026-12-28"][0]).toMatchObject({ title: "Gym", start: 420, series: "s1" });
     expect(r.state.filled.s1).toBe("2027-01-04");
     // a deleted occurrence doesn't come back
-    const again = plan(r.state, store({}), noTpl, "2026-12-21", "2027-01-04");
+    const again = plan(r.state, store({}), "2026-12-21", "2027-01-04");
     expect(again.updates).toEqual({});
   });
 
   it("adds next to existing blocks, and adopts an identical one", () => {
     const st = { ...emptyState(), list: [weekly] };
-    const r = plan(st, store({ "2026-12-21": [blk("x", 600)], "2026-12-28": [{ ...blk("y", 420), title: "Gym" }] }), noTpl, "2026-12-21", "2026-12-28");
+    const r = plan(st, store({ "2026-12-21": [blk("x", 600)], "2026-12-28": [{ ...blk("y", 420), title: "Gym" }] }), "2026-12-21", "2026-12-28");
     expect(r.updates["2026-12-21"].map((b) => b.id)).toEqual(["x", "s1_20261221"]);
     expect(r.updates["2026-12-28"]).toEqual([{ ...blk("y", 420), title: "Gym", series: "s1" }]);
   });
@@ -67,29 +66,24 @@ describe("filling days", () => {
       "2026-12-28": [{ ...blk("a", 420), series: "s1" }],
       "2027-01-04": [{ ...blk("b", 300), series: "s1", edited: true }],
     });
-    const r = plan(st, got, noTpl, "2026-12-21", "2027-01-04", [{ id: "s1", from: "2026-12-28" }]);
+    const r = plan(st, got, "2026-12-21", "2027-01-04", [{ id: "s1", from: "2026-12-28" }]);
     expect(r.updates["2026-12-28"]).toMatchObject([{ start: 480, series: "s1" }]);
     expect(r.updates["2027-01-04"]).toBeUndefined(); // already has its (edited) occurrence
   });
 
-  it("the default week repeats from its start day; changes apply from tomorrow", () => {
-    const tpl = [[], [blk("t1", 420)], [], [], [], [], []] as Block[][]; // Monday
-    const st0 = emptyState("2026-12-28");
-    const r = plan(st0, store({}), tpl, "2026-12-21", "2027-01-11");
-    expect(Object.keys(r.updates)).toEqual(["2026-12-28", "2027-01-04", "2027-01-11"]);
-    const id = weekSeriesId("t1");
-    expect(r.state.week[id].from).toBe("2026-12-28");
-
-    const days2 = { ...r.updates };
-    const moved = [[], [blk("t1", 540)], [], [], [], [], []] as Block[][];
-    const r2 = plan(r.state, store(days2), moved, "2026-12-28", "2027-01-11");
-    expect(r2.updates["2026-12-28"]).toBeUndefined(); // today stays
-    expect(r2.updates["2027-01-04"]).toMatchObject([{ start: 540 }]);
-
-    // removed from the default week: future untouched occurrences go
-    const r3 = plan(r2.state, store({ ...days2, ...r2.updates }), noTpl, "2026-12-28", "2027-01-11");
-    expect(r3.updates["2027-01-04"]).toEqual([]);
-    expect(r3.state.week[id]).toBeUndefined();
+  it("turns the old default week into weekly series, keeping what was filled", () => {
+    const tpl = [[], [blk("t1", 420)], [blk("t2", 600)], [], [], [], []] as Block[][];
+    const old = { ...emptyState(), weekFrom: "2026-12-27", week: { wt1: { sig: "x", from: "2026-12-27" } }, filled: { wt1: "2027-01-11" } };
+    const st = adoptWeek(old, tpl, "2027-01-03");
+    expect(st.week).toBeUndefined();
+    expect(st.weekFrom).toBeUndefined();
+    expect(st.list.map((x) => [x.id, x.from, x.rule.days])).toEqual([["wt1", "2026-12-27", [1]], ["wt2", "2027-01-03", [2]]]);
+    expect(st.filled.wt1).toBe("2027-01-11");
+    // running again doesn't add them twice
+    expect(adoptWeek(st, tpl, "2027-01-03").list).toHaveLength(2);
+    // already-filled weeks aren't filled again
+    const r = plan(st, store({}), "2026-12-28", "2027-01-11");
+    expect(Object.keys(r.updates)).toEqual(["2027-01-05"]);
   });
 
   it("marks occurrences moved or changed by hand", () => {

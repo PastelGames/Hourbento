@@ -42,12 +42,16 @@ npm run build   # static build in dist/
   push, shrink and drag them as usual. When you change or delete one, choose **Just
   this one** or **This and later**. Ones you moved or edited by hand keep their
   changes when the series changes later.
-- **Default week** (📋 in the top bar): your usual week, which repeats every week by
-  itself. Plan it once (*Edit default week* opens a week of plain weekdays) or save a
-  week you've already planned. Changes apply to the weeks ahead from tomorrow. It
-  starts with next week, so this week keeps what you planned (*Start this week
-  instead* to fill the rest of this week too; blocks already there aren't doubled).
-  From a block on the calendar, **Every week** changes the default week itself.
+- **Pomodoro** (🍅 in the top bar, which turns into a live countdown): name the
+  session (it suggests the block you're in), start focus. When the time is up it's
+  logged by itself and chimes; pick a short or long break (or any length). Still in
+  the zone? Keep working and tap **Log until now** to count the extra time. Stop early
+  to log what you did, or throw it away. Set focus, short and long break lengths and
+  how many sessions before a long break under *Timer settings*. From a block,
+  **Focus on this** starts a timer for it and **Log as pomodoro** counts the block's
+  time. **Stats**: today, this week (a bar per day), streak, all time, what you
+  focused on, and recent sessions (remove one, or log one by hand). The log and
+  settings sync; a running timer stays on the device it's on.
 - **Colours** (🎨 in the top bar): pick a palette (Classic, Pastel, Sunset, Ocean,
   Earth) or make your own: *Copy* a built-in one or *New palette*, then tap a colour
   to change it, add up to 12, or remove some. Blocks that use a palette colour follow
@@ -140,18 +144,17 @@ Where they come from:
   an open task or press Enter to make a new one. Tick them off right on the block
   (it shows *done/total* next to the time). The task list shows where each task is
   planned; tap it to jump to that day.
-- Tasks aren't part of the default week, since they're one-offs.
 
 ## Sync
 
-Blocks, the default week, palettes and the calendar list sync through
+Blocks, repeats, tasks, filters, pomodoro logs, palettes and the calendar list sync through
 [Supabase](https://supabase.com) (Postgres + auth). Day/week view, drag mode and
 downloaded calendar feeds stay per device.
 
 - Sign-in is email + password, set up for personal use with no email sending at
   all. (`src/cloud.ts` also has emailed-code sign-in, `sendCode`/`verifyCode`, for
   when there's a custom email sender; see below.)
-- Each day (and each weekday of the default week, the palettes, the calendar list)
+- Each day (and the repeats, palettes, calendar list and each day's pomodoro log)
   is one row. The newest edit of a row wins, so edits to different days on different
   devices never clash. Edits to the *same* day on two devices while offline keep
   the later one.
@@ -211,10 +214,12 @@ shuts it down.
 - `src/db.ts`: local storage with sync bookkeeping; `src/sync.ts`: merge rules and
   the sync loop (tested in `src/sync.test.ts`); `src/cloud.ts`: Supabase client,
   sign-in; `src/Account.tsx`: the ☁️ sheet; `supabase/`: schema and email template
-- `src/template.ts`: the default week, stored per weekday as `tpl-0`…`tpl-6`
-  (tested in `src/template.test.ts`); `src/WeekTemplate.tsx` is its sheet
 - `src/series.ts`: repeating blocks, rules, filling days and edits (tested in
-  `src/series.test.ts`); `src/useSeries.ts` runs it, synced as `series`
+  `src/series.test.ts`); `src/useSeries.ts` runs it, synced as `series` (it also turns the old
+  default week, `tpl-0`…`tpl-6`, into weekly repeats once)
+- `src/pomodoro.ts`: pomodoro settings, breaks and stats (tested in
+  `src/pomodoro.test.ts`); `src/usePomodoro.ts`: the timer; `src/PomodoroSheet.tsx`:
+  the sheet. Synced as `pomodoro` and `pomo-<day>`
 - `src/palette.ts`: palettes and colour resolution (tested in `src/palette.test.ts`);
   `src/Palettes.tsx` and `src/ColorPicker.tsx` are the UI
 - `src/calendar.ts`: ICS fetching and parsing, recurring events (tested in `src/calendar.test.ts`)

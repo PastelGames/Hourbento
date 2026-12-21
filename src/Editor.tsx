@@ -7,23 +7,24 @@ import { ColorPicker } from "./ColorPicker";
 import { BlockTasks } from "./BlockTasks";
 import type { TaskApi } from "./tasks";
 
-/** How a block repeats: not at all, as part of a series, or from the default week. */
+/** How a block repeats: not at all, or as part of a series. */
 export type RepeatInfo =
   | { kind: "none" }
-  | { kind: "series"; rule: RepeatRule; from: string }
-  | { kind: "week" };
+  | { kind: "series"; rule: RepeatRule; from: string };
 
-/** "one": just this block. "later": this and later occurrences ("make" for a block that starts repeating). "week": the default week. */
-export type SaveScope = { kind: "one" } | { kind: "make"; rule: RepeatRule } | { kind: "later"; rule: RepeatRule | null } | { kind: "week" };
+/** "one": just this block. "later": this and later occurrences ("make" for a block that starts repeating). */
+export type SaveScope = { kind: "one" } | { kind: "make"; rule: RepeatRule } | { kind: "later"; rule: RepeatRule | null };
 
 type Props = {
   block: Block;
   tasks: TaskApi;
-  /** The day this block is on, and how it repeats (left out in the default week). */
+  /** The day this block is on, and how it repeats . */
   dayKey?: string;
   repeat?: RepeatInfo;
   onSave: (b: Block, scope?: SaveScope) => void;
-  onDelete: (scope?: "one" | "later" | "week") => void;
+  onDelete: (scope?: "one" | "later") => void;
+  /** Pomodoro: start a focus session on this block, and log it as one (or take that back). */
+  pomo?: { onFocus: (b: Block) => void; logged: boolean; onLog: (b: Block) => void; onUnlog: () => void };
   /** Save this block and add a copy of it right after. */
   onDuplicate?: (b: Block) => void;
   onClose: () => void;
@@ -35,12 +36,12 @@ const fromInput = (s: string) => {
   return h * 60 + m;
 };
 
-export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onClose }: Props) {
+export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onClose, pomo }: Props) {
   const [draft, setDraft] = useState(block);
   const startRule = repeat?.kind === "series" ? repeat.rule : null;
   const [rule, setRule] = useState<RepeatRule | null>(startRule);
   const [custom, setCustom] = useState(() => !!startRule && !!dayKey && !presets(dayKey).some((p) => sameRule(p.rule, startRule)));
-  const occurrence = repeat?.kind === "series" || repeat?.kind === "week";
+  const occurrence = repeat?.kind === "series";
   const ruleChanged = !sameRule(rule, startRule);
   const [scope, setScope] = useState<"one" | "later">("one");
   const [askDelete, setAskDelete] = useState(false);
@@ -66,8 +67,7 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
     const b = clean();
     if (!repeat || !dayKey) return onSave(b);
     if (repeat.kind === "none") return onSave(b, rule ? { kind: "make", rule } : undefined);
-    if (repeat.kind === "series") return onSave(b, effScope === "later" ? { kind: "later", rule } : { kind: "one" });
-    return onSave(b, effScope === "later" ? { kind: "week" } : { kind: "one" });
+    return onSave(b, effScope === "later" ? { kind: "later", rule } : { kind: "one" });
   };
 
   return (
@@ -104,14 +104,20 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
           )}
         </div>
         <ColorPicker value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
-        {repeat && dayKey && (repeat.kind === "week" ? (
-          <p className="hint repeat-note">🔁 Part of your default week: every {new Date(dayKey + "T00:00").toLocaleDateString(undefined, { weekday: "long" })}.</p>
-        ) : (
-          <RepeatPicker dayKey={dayKey} value={rule} onChange={setRule} custom={custom} onCustom={setCustom} />
-        ))}
+        {repeat && dayKey && <RepeatPicker dayKey={dayKey} value={rule} onChange={setRule} custom={custom} onCustom={setCustom} />}
+        {pomo && (
+          <div className="pomo-block-row">
+            <span aria-hidden>🍅</span>
+            <button type="button" className="btn ghost small" title="Save, and start a focus timer named after this block"
+              onClick={() => pomo.onFocus(clean())}>Focus on this</button>
+            {pomo.logged
+              ? <button type="button" className="btn tonal small" title="Take it out of your pomodoro log" onClick={pomo.onUnlog}>✓ Logged as pomodoro · undo</button>
+              : <button type="button" className="btn ghost small" title="Count this block's time as a pomodoro session" onClick={() => pomo.onLog(clean())}>Log as pomodoro</button>}
+          </div>
+        )}
         {occurrence && (
           <div className="seg repeat-scope" role="radiogroup" aria-label="Save for">
-            {([["one", "Just this one"], ["later", repeat?.kind === "week" ? "Every week" : "This and later"]] as const).map(([k, label]) => (
+            {([["one", "Just this one"], ["later", "This and later"]] as const).map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={effScope === k} className={effScope === k ? "on" : ""}
                 disabled={k === "one" && ruleChanged} onClick={() => setScope(k)}>{label}</button>
             ))}
@@ -121,8 +127,8 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
           <div className="row actions delete-ask">
             <span className="delete-ask-label">Delete</span>
             <button type="button" className="btn ghost danger" onClick={() => onDelete("one")}>Just this one</button>
-            <button type="button" className="btn danger-solid small" onClick={() => onDelete(repeat?.kind === "week" ? "week" : "later")}>
-              {repeat?.kind === "week" ? "Remove from default week" : "This and later"}
+            <button type="button" className="btn danger-solid small" onClick={() => onDelete("later")}>
+              This and later
             </button>
             <span className="spacer" />
             <button type="button" className="btn ghost" onClick={() => setAskDelete(false)}>Cancel</button>

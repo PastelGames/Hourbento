@@ -267,7 +267,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Elements get --c-solid / --c-ink inline (from the palette, see palette.ts).
    The light tint and tinted text for calendar events are mixed from it, so
    any custom colour works in light and dark mode. */
-.block, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip, .tag-chip, .tpl-pill {
+.block, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip, .tag-chip {
   --c-bar: var(--c-solid, #888);
   --c-bg: color-mix(in srgb, var(--c-solid, #888) 18%, var(--surface));
   --c-fg: color-mix(in srgb, var(--c-solid, #888) 60%, var(--text));
@@ -807,29 +807,10 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .acct-danger { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .acct-error { margin: 0; font-size: 13px; color: var(--danger); }
 
-/* ---------- default week ---------- */
+/* ---------- weekday-only headers ---------- */
 .day-label.weekday-only { padding: 8px 10px; }
 .day-label.weekday-only:hover { background: transparent; }
 .day-label.weekday-only .dow { font-size: 13px; font-weight: 700; color: var(--text); }
-.tpl-mode .card { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
-.tpl-mode .date-sub { color: var(--accent); }
-
-.tpl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 38vh; overflow-y: auto; }
-.tpl-list li { display: flex; gap: 10px; align-items: baseline; }
-.tpl-dow { flex: none; width: 38px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
-.tpl-items { display: flex; flex-wrap: wrap; gap: 4px; }
-.tpl-none { font-size: 13px; color: var(--muted); }
-.tpl-pill {
-  font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: var(--block-radius);
-  background: var(--c-solid); color: var(--c-ink);
-}
-.tpl-pill small { font-weight: 500; opacity: 0.85; }
-.tpl-actions { flex-wrap: wrap; gap: 8px; }
-.tpl-apply { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
-.tpl-apply-label { font-size: 13px; color: var(--muted); }
-.tpl-apply-label strong { color: var(--text); font-weight: 600; }
-.tpl-apply .row { flex-wrap: wrap; gap: 8px; }
-.tpl-done { margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.94); } }
@@ -930,3 +911,60 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .delete-ask { flex-wrap: wrap; }
 .delete-ask-label { font-weight: 700; font-size: 14px; }
 .block-repeat { font-size: 0.85em; opacity: 0.85; }
+
+/* pomodoro */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pomo-btn.running { display: inline-flex; flex-direction: row; align-items: center; white-space: nowrap; width: auto; min-width: 0; padding: 0 10px; gap: 5px; border-radius: 999px; background: var(--surface-2, var(--line)); font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pomo-btn.running.break { color: var(--ok); }
+.pomo-btn.running.ended { color: var(--now); }
+.pomo-sheet { max-width: 460px; }
+.pomo-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pomo-top .sheet-title { margin: 0; }
+.pomo-timer { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 0 4px; }
+.pomo-clock { font-size: 64px; font-weight: 800; letter-spacing: -1px; font-variant-numeric: tabular-nums; line-height: 1; }
+.pomo-timer.paused .pomo-clock { opacity: 0.5; }
+.pomo-timer.phase-break .pomo-clock { color: var(--ok); }
+.pomo-timer.phase-ended .pomo-clock { color: var(--now); }
+.pomo-caption { color: var(--muted); font-weight: 700; font-size: 14px; text-align: center; }
+.pomo-rounds { display: flex; gap: 6px; }
+.pomo-rounds span { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line-strong); }
+.pomo-rounds span.on { background: var(--now); border-color: var(--now); }
+.pomo-label { width: 100%; }
+.pomo-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.btn.big { padding: 0 20px; height: 44px; font-size: 15px; }
+.pomo-ask { font-weight: 700; font-size: 14px; width: 100%; text-align: center; }
+.pomo-hint { text-align: center; margin: 0; }
+.pomo-break-pick { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+.pomo-break-pick button { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-weight: 700; font-size: 13px; color: var(--text); }
+.pomo-break-pick button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pomo-break-custom { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+.pomo-break-custom input, .pomo-set-input input, .pomo-add input[type=number] { width: 64px; height: 32px; padding: 0 8px; }
+.pomo-settings-toggle { background: none; border: 0; color: var(--muted); font-size: 13px; font-weight: 600; padding: 6px 0 0; cursor: pointer; }
+.pomo-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; width: 100%; }
+.pomo-set { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; }
+.pomo-set-input { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); }
+.pomo-stats { display: flex; flex-direction: column; gap: 14px; }
+.pomo-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pomo-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 10px; background: var(--surface-2, var(--line)); }
+.pomo-tile-title { font-size: 12px; color: var(--muted); font-weight: 700; }
+.pomo-tile-big { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pomo-tile-small { font-size: 12px; color: var(--muted); }
+.pomo-chart { margin: 0; }
+.pomo-chart figcaption, .pomo-section-title { font-size: 13px; font-weight: 800; color: var(--muted); margin-bottom: 6px; display: flex; align-items: center; }
+.pomo-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; height: 120px; }
+.pomo-bar-col { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; outline: none; }
+.pomo-bar-track { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line-strong); }
+.pomo-bar { width: 60%; max-width: 28px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 4px; }
+.pomo-bar-day { font-size: 11px; color: var(--muted); font-weight: 700; }
+.pomo-bar-col.today .pomo-bar-day { color: var(--text); }
+.pomo-bar-col:hover .pomo-bar-track, .pomo-bar-col:focus-visible .pomo-bar-track { background: var(--line); border-radius: 4px 4px 0 0; }
+.pomo-tip { position: absolute; bottom: calc(100% - 10px); left: 50%; transform: translateX(-50%); z-index: 2; white-space: nowrap; display: flex; flex-direction: column; padding: 6px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 4px 14px rgba(0,0,0,.15); font-size: 12px; pointer-events: none; }
+.pomo-labels, .pomo-recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pomo-labels li, .pomo-recent li { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.pomo-labels li span:first-child, .pomo-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pomo-when { color: var(--muted); font-size: 12px; width: 120px; flex: none; }
+.pomo-num { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+.pomo-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin-bottom: 8px; }
+.pomo-add input:not([type=number]) { flex: 1; min-width: 120px; height: 32px; }
+.pomo-block-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 480px) { .pomo-tiles { grid-template-columns: repeat(2, 1fr); } .pomo-clock { font-size: 54px; } }
