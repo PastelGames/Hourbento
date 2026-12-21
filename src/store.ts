@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { Block, Mode } from "./engine";
 
 export const COLORS = ["pink", "peach", "lemon", "mint", "sky", "lavender"] as const;
@@ -23,18 +23,50 @@ const load = (key: string): Block[] => {
   }
 };
 
-/** Blocks for one day, saved to localStorage. */
-export function useDay(key: string) {
-  const [blocks, setBlocksState] = useState<Block[]>(() => load(key));
-  useEffect(() => setBlocksState(load(key)), [key]);
-  const setBlocks = useCallback(
-    (next: Block[]) => {
-      setBlocksState(next);
-      localStorage.setItem(`planner:${key}`, JSON.stringify(next));
-    },
-    [key],
-  );
-  return [blocks, setBlocks] as const;
+export type DayUpdates = Record<string, Block[]>;
+
+/** Blocks for any day, by date key, saved to localStorage. */
+export function useBlockStore() {
+  const [cache, setCache] = useState<DayUpdates>({});
+  const get = useCallback((key: string) => cache[key] ?? load(key), [cache]);
+  /** Write one or more days at once (a block moved between days touches two). */
+  const setDays = useCallback((updates: DayUpdates) => {
+    for (const [k, v] of Object.entries(updates)) localStorage.setItem(`planner:${k}`, JSON.stringify(v));
+    setCache((c) => ({ ...c, ...updates }));
+  }, []);
+  return { get, setDays };
+}
+
+export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+/** First day of the week from the user's locale (0 = Sunday … 6 = Saturday). */
+export function firstDayOfWeek(): number {
+  try {
+    const loc = new Intl.Locale(navigator.language) as Intl.Locale & {
+      getWeekInfo?: () => { firstDay: number };
+      weekInfo?: { firstDay: number };
+    };
+    const fd = loc.getWeekInfo?.().firstDay ?? loc.weekInfo?.firstDay; // 1 = Monday … 7 = Sunday
+    if (fd) return fd % 7;
+  } catch {
+    /* older engines */
+  }
+  return 0;
+}
+
+export function startOfWeek(d: Date) {
+  const diff = (d.getDay() - firstDayOfWeek() + 7) % 7;
+  return addDays(d, -diff);
+}
+
+export type View = "day" | "week";
+export function useView() {
+  const [view, setViewState] = useState<View>(() => (localStorage.getItem("planner:view") as View) || "day");
+  const setView = (v: View) => {
+    setViewState(v);
+    localStorage.setItem("planner:view", v);
+  };
+  return [view, setView] as const;
 }
 
 export function useMode() {

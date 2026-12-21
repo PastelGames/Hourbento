@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { applyEdit, DEFAULT_BOUNDS, snap, type Block, type EditKind, type Mode } from "./engine";
-import type { CalEvent } from "./calendar";
+import { applyEdit, DEFAULT_BOUNDS, insertBlock, snap, type Block, type EditKind, type Mode, type Wall } from "./engine";
+import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
-import { COLORS, fmtTime, newId } from "./store";
+import { COLORS, dateKey, fmtTime, newId, type DayUpdates } from "./store";
+
+export type { DayEvent };
 
 const HOUR_PX = 64;
 const PX_PER_MIN = HOUR_PX / 60;
@@ -11,15 +13,19 @@ const LONG_PRESS_MS = 280;
 const TAP_SLOP = 8;
 const EDGE = 48; // auto-scroll zone, px
 
+export type Day = { date: Date; key: string; blocks: Block[]; events: DayEvent[] };
+
 type Drag = {
   kind: EditKind | "create";
   id: string;
+  day: number; // column the drag started in
+  cur: number; // column under the pointer (moves only)
   pointerId: number;
   startContentY: number;
   startX: number;
   startClientY: number;
+  lastClientX: number;
   lastClientY: number;
-  snapshot: Block[];
   armed: boolean; // false while waiting for a touch long-press
   moved: boolean;
   timer?: number;
@@ -27,20 +33,18 @@ type Drag = {
   alt: boolean;
 };
 
-export type DayEvent = CalEvent & { color: string; calendar: string };
-
 type Props = {
-  blocks: Block[];
-  events: DayEvent[];
-  date: Date;
+  days: Day[];
   mode: Mode;
-  isToday: boolean;
-  onChange: (b: Block[]) => void;
-  onOpen: (id: string) => void;
+  week: boolean;
+  onChange: (u: DayUpdates) => void;
+  onOpen: (key: string, id: string) => void;
   onOpenEvent: (e: DayEvent) => void;
+  onPickDay?: (d: Date) => void;
 };
 
 type Span = { id: string; start: number; end: number };
+type Timed = Span & { ev: DayEvent };
 
 /** Side-by-side lanes for anything that overlaps (free-mode blocks, calendar events). */
 function lanes(items: Span[]) {
@@ -67,47 +71,62 @@ function lanes(items: Span[]) {
   return out;
 }
 
-export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen, onOpenEvent }: Props) {
+/** Timed calendar events as minute spans on one day, clipped at midnight. */
+function timedFor(day: Day): Timed[] {
+  const dayStart = new Date(day.date.getFullYear(), day.date.getMonth(), day.date.getDate()).getTime();
+  return day.events
+    .filter((e) => !e.allDay)
+    .map((ev) => {
+      const start = clamp(Math.round((ev.start.getTime() - dayStart) / 60000), 0, 24 * 60);
+      const end = clamp(Math.round((ev.end.getTime() - dayStart) / 60000), 0, 24 * 60);
+      return { ev, id: `cal:${ev.id}`, start, end: Math.max(end, start + 15) };
+    });
+}
+
+export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
-  const [preview, setPreview] = useState<Block[] | null>(null);
+  const [preview, setPreview] = useState<DayUpdates | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [now, setNow] = useState(() => minutesNow());
+  const [now, setNow] = useState(() => new Date());
 
-  const shown = preview ?? blocks;
-
-  // Calendar events as minute spans on this day (clipped at midnight).
-  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const allDay = events.filter((e) => e.allDay);
-  const timed = useMemo(
-    () =>
-      events
-        .filter((e) => !e.allDay)
-        .map((e) => {
-          const start = clamp(Math.round((e.start.getTime() - dayStart) / 60000), 0, 24 * 60);
-          const end = clamp(Math.round((e.end.getTime() - dayStart) / 60000), 0, 24 * 60);
-          return { ev: e, id: `cal:${e.id}`, start, end: Math.max(end, start + 15) };
-        }),
-    [events, dayStart],
-  );
-  const layout = useMemo(() => lanes([...shown, ...timed]), [shown, timed]);
+  const todayKey = dateKey(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const timed = useMemo(() => days.map(timedFor), [days]);
+  const shownFor = (i: number) => preview?.[days[i].key] ?? days[i].blocks;
+  const walls = (i: number): Wall[] => timed[i];
 
   useEffect(() => {
-    const t = setInterval(() => setNow(minutesNow()), 30_000);
+    const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);
   }, []);
 
   // Start scrolled to an hour before now (or 8am).
+  const hasToday = days.some((d) => d.key === todayKey);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = Math.max(0, ((isToday ? now : 9 * 60) - 60) * PX_PER_MIN);
+    if (el) el.scrollTop = Math.max(0, ((hasToday ? nowMin : 9 * 60) - 60) * PX_PER_MIN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isToday]);
+  }, [hasToday, week]);
 
-  const contentY = (clientY: number) => {
-    const r = gridRef.current!.getBoundingClientRect();
-    return clientY - r.top;
+  // Every column shares one vertical scale, so the first one gives the offset.
+  const contentY = (clientY: number) => clientY - colRefs.current[0]!.getBoundingClientRect().top;
+
+  /** Column under an x position (nearest one if outside). */
+  const columnAt = (clientX: number) => {
+    let best = 0;
+    let bestDist = Infinity;
+    colRefs.current.forEach((el, i) => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const dist = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    });
+    return best;
   };
 
   const effectiveMode = (d: Drag): Mode => (d.shift ? "shrink" : d.alt ? "free" : mode);
@@ -115,23 +134,42 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
   const update = () => {
     const d = drag.current;
     if (!d || !d.armed) return;
-    const dy = contentY(d.lastClientY) - d.startContentY;
-    if (Math.abs(d.lastClientY - d.startClientY) > 3) d.moved = true;
+    const origin = days[d.day];
+    const y = contentY(d.lastClientY);
+    if (Math.hypot(d.lastClientX - d.startX, d.lastClientY - d.startClientY) > 3) d.moved = true;
+
     if (d.kind === "create") {
       const a = snap(d.startContentY / PX_PER_MIN, SNAP);
-      const b = snap(contentY(d.lastClientY) / PX_PER_MIN, SNAP);
+      const b = snap(y / PX_PER_MIN, SNAP);
       const start = clamp(Math.min(a, b), 0, 24 * 60 - SNAP);
       const end = clamp(Math.max(a, b, start + SNAP), SNAP, 24 * 60);
-      const draft: Block = { id: d.id, title: "", start, end, color: pickColor(d.snapshot) };
-      setPreview([...d.snapshot, draft]);
+      const draft: Block = { id: d.id, title: "", start, end, color: pickColor(origin.blocks) };
+      setPreview({ [origin.key]: [...origin.blocks, draft] });
       return;
     }
-    const delta = snap(dy / PX_PER_MIN, SNAP);
-    // calendar events are walls: pushed neighbours flow around them
-    setPreview(applyEdit(d.snapshot, { kind: d.kind, id: d.id, delta }, effectiveMode(d), DEFAULT_BOUNDS, timed));
+
+    const delta = snap((y - d.startContentY) / PX_PER_MIN, SNAP);
+    const m = effectiveMode(d);
+    if (d.kind === "move") d.cur = columnAt(d.lastClientX);
+
+    if (d.kind !== "move" || d.cur === d.day) {
+      // calendar events are walls: pushed neighbours flow around them
+      const next = applyEdit(origin.blocks, { kind: d.kind, id: d.id, delta }, m, DEFAULT_BOUNDS, walls(d.day));
+      setPreview({ [origin.key]: next });
+      return;
+    }
+
+    // Moving to another day: lift it out of its day and drop it into the other.
+    const target = days[d.cur];
+    const block = origin.blocks.find((b) => b.id === d.id)!;
+    const len = block.end - block.start;
+    const start = clamp(block.start + delta, 0, 24 * 60 - len);
+    const without = origin.blocks.filter((b) => b.id !== d.id);
+    const placed = insertBlock(target.blocks, { ...block, start, end: start + len }, m, DEFAULT_BOUNDS, walls(d.cur));
+    setPreview({ [origin.key]: without, [target.key]: placed });
   };
 
-  // Auto-scroll while dragging near the top/bottom edge.
+  // Auto-scroll while dragging near an edge (vertical always, horizontal in week view).
   useEffect(() => {
     if (!activeId) return;
     let raf = 0;
@@ -140,20 +178,25 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
       const el = scrollRef.current;
       if (d?.armed && el) {
         const r = el.getBoundingClientRect();
-        let v = 0;
-        if (d.lastClientY < r.top + EDGE) v = -Math.ceil((r.top + EDGE - d.lastClientY) / 6);
-        else if (d.lastClientY > r.bottom - EDGE) v = Math.ceil((d.lastClientY - (r.bottom - EDGE)) / 6);
-        if (v) {
-          el.scrollTop += v;
-          update();
+        let vy = 0;
+        let vx = 0;
+        if (d.lastClientY < r.top + EDGE + 40) vy = -Math.ceil((r.top + EDGE + 40 - d.lastClientY) / 6);
+        else if (d.lastClientY > r.bottom - EDGE) vy = Math.ceil((d.lastClientY - (r.bottom - EDGE)) / 6);
+        if (d.kind === "move") {
+          if (d.lastClientX < r.left + EDGE + 56) vx = -Math.ceil((r.left + EDGE + 56 - d.lastClientX) / 6);
+          else if (d.lastClientX > r.right - EDGE) vx = Math.ceil((d.lastClientX - (r.right - EDGE)) / 6);
         }
+        const before = [el.scrollTop, el.scrollLeft];
+        if (vy) el.scrollTop += vy;
+        if (vx) el.scrollLeft += vx;
+        if (el.scrollTop !== before[0] || el.scrollLeft !== before[1]) update();
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, mode]);
+  }, [activeId, mode, days]);
 
   // Block page scroll on touch once a drag is armed (must be non-passive).
   useEffect(() => {
@@ -165,7 +208,7 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
     return () => el.removeEventListener("touchmove", stop);
   }, []);
 
-  const begin = (e: React.PointerEvent, kind: Drag["kind"], id: string) => {
+  const begin = (e: React.PointerEvent, kind: Drag["kind"], day: number, id: string) => {
     if (e.button !== 0 || drag.current) return;
     e.stopPropagation();
     const touch = e.pointerType === "touch";
@@ -175,12 +218,14 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
     const d: Drag = {
       kind,
       id,
+      day,
+      cur: day,
       pointerId: e.pointerId,
       startContentY: contentY(e.clientY),
       startX: e.clientX,
       startClientY: e.clientY,
+      lastClientX: e.clientX,
       lastClientY: e.clientY,
-      snapshot: blocks,
       armed: !needsHold,
       moved: false,
       shift: e.shiftKey,
@@ -212,6 +257,7 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
         return;
       }
       e.preventDefault();
+      d.lastClientX = e.clientX;
       d.lastClientY = e.clientY;
       d.shift = e.shiftKey;
       d.alt = e.altKey;
@@ -227,24 +273,26 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
         setPreview(null);
         return;
       }
+      const origin = days[d.day];
       if (d.kind === "create") {
         if (!d.armed) {
           setPreview(null);
           return;
         }
-        let next = preview ?? d.snapshot;
+        let next = preview ?? { [origin.key]: origin.blocks };
         if (!d.moved) {
           // a click: make a one-hour block at that slot
           const start = clamp(Math.floor(d.startContentY / PX_PER_MIN / 30) * 30, 0, 23 * 60);
-          next = [...d.snapshot, { id: d.id, title: "", start, end: start + 60, color: pickColor(d.snapshot) }];
+          const b: Block = { id: d.id, title: "", start, end: start + 60, color: pickColor(origin.blocks) };
+          next = { [origin.key]: [...origin.blocks, b] };
         }
         onChange(next);
         setPreview(null);
-        onOpen(d.id);
+        onOpen(origin.key, d.id);
         return;
       }
       if (d.moved && preview) onChange(preview);
-      else if (!d.moved && d.kind === "move") onOpen(d.id); // a tap opens the editor
+      else if (!d.moved && d.kind === "move") onOpen(origin.key, d.id); // a tap opens the editor
       setPreview(null);
     };
     const key = (e: KeyboardEvent) => {
@@ -274,102 +322,124 @@ export function Timeline({ blocks, events, date, mode, isToday, onChange, onOpen
     };
   });
 
+  const anyAllDay = days.some((d) => d.events.some((e) => e.allDay));
+  const showHead = week || anyAllDay;
+
   return (
-    <div className="timeline">
-    {allDay.length > 0 && (
-      <div className="allday">
-        <span className="allday-label">all day</span>
-        <div className="allday-items">
-          {allDay.map((e) => (
-            <button key={e.id} className={`allday-chip c-${e.color}`} title={`${e.title} · ${e.calendar}`}
-              onClick={() => onOpenEvent(e)}>
-              {e.title}
-            </button>
+    <div className={`scroll${week ? " week" : ""}`} ref={scrollRef}>
+      <div className="tgrid" style={{ "--cols": days.length } as React.CSSProperties}>
+        {showHead && (
+          <>
+            <div className="corner">{anyAllDay && <span className="allday-label">all day</span>}</div>
+            {days.map((day) => {
+              const isToday = day.key === todayKey;
+              return (
+                <div key={day.key} className="col-head">
+                  {week && (
+                    <button className={`day-label${isToday ? " today" : ""}`} onClick={() => onPickDay?.(day.date)}
+                      title="Open this day">
+                      <span className="dow">{day.date.toLocaleDateString(undefined, { weekday: "short" })}</span>
+                      <span className="dom">{day.date.getDate()}</span>
+                    </button>
+                  )}
+                  <div className="allday-items">
+                    {day.events.filter((e) => e.allDay).map((e) => (
+                      <button key={e.id} className={`allday-chip c-${e.color}`} title={`${e.title} · ${e.calendar}`}
+                        onClick={() => onOpenEvent(e)}>
+                        {e.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+
+        <div className="gutter" style={{ height: 24 * HOUR_PX }}>
+          {Array.from({ length: 23 }, (_, i) => (
+            <span key={i} className="hour-label" style={{ top: (i + 1) * HOUR_PX }}>
+              {fmtTime((i + 1) * 60).replace(":00", "")}
+            </span>
           ))}
         </div>
-      </div>
-    )}
-    <div className="scroll" ref={scrollRef}>
-      <div className="grid" ref={gridRef} style={{ height: 24 * HOUR_PX }}
-        onPointerDown={(e) => begin(e, "create", newId())}>
-        {Array.from({ length: 24 }, (_, h) => (
-          <div key={h} className="hour" style={{ top: h * HOUR_PX, height: HOUR_PX }}>
-            <span className="hour-label">{h === 0 ? "" : fmtTime(h * 60).replace(":00", "")}</span>
-          </div>
-        ))}
-        {isToday && (
-          <div className="now" style={{ top: now * PX_PER_MIN }}>
-            <span className="now-dot" />
-          </div>
-        )}
-        <div className="lane-area">
-          {timed.map(({ ev, id, start, end }) => {
-            const l = layout.get(id) ?? { lane: 0, of: 1 };
-            const h = (end - start) * PX_PER_MIN;
-            return (
-              <div key={id} className={`event c-${ev.color}${h < 34 ? " tiny" : ""}`}
-                style={{
-                  top: start * PX_PER_MIN,
-                  height: h,
-                  left: `${(l.lane / l.of) * 100}%`,
-                  width: `calc(${100 / l.of}% - 4px)`,
-                }}
-                title={`${ev.title} · ${ev.calendar}`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => onOpenEvent(ev)}>
-                <div className="block-body">
-                  <span className="block-title">{ev.title}</span>
-                  <span className="block-time">
-                    {fmtClock(ev.start)} – {fmtClock(ev.end)}{ev.location ? ` · ${ev.location}` : ""}
-                  </span>
+
+        {days.map((day, i) => {
+          const shown = shownFor(i);
+          const layout = lanes([...shown, ...timed[i]]);
+          const isToday = day.key === todayKey;
+          return (
+            <div key={day.key} className={`col${isToday ? " is-today" : ""}`} style={{ height: 24 * HOUR_PX }}
+              ref={(el) => { colRefs.current[i] = el; }}
+              onPointerDown={(e) => begin(e, "create", i, newId())}>
+              {isToday && (
+                <div className="now" style={{ top: nowMin * PX_PER_MIN }}>
+                  <span className="now-dot" />
                 </div>
-              </div>
-            );
-          })}
-          {shown.map((b) => {
-            const l = layout.get(b.id) ?? { lane: 0, of: 1 };
-            const h = (b.end - b.start) * PX_PER_MIN;
-            const active = b.id === activeId;
-            return (
-              <div key={b.id}
-                className={`block c-${b.color}${active ? " active" : ""}${h < 34 ? " tiny" : ""}`}
-                style={{
-                  top: b.start * PX_PER_MIN,
-                  height: h,
-                  left: `${(l.lane / l.of) * 100}%`,
-                  width: `calc(${100 / l.of}% - 4px)`,
-                }}
-                onPointerDown={(e) => begin(e, "move", b.id)}>
-                <div className="handle top" onPointerDown={(e) => begin(e, "resize-start", b.id)} />
-                <div className="block-body">
-                  <span className="block-title">{b.title || "Untitled"}</span>
-                  <span className="block-time">{fmtTime(b.start)} – {fmtTime(b.end)}</span>
-                  {b.notes && h >= 70 && <span className="block-notes">{b.notes}</span>}
-                </div>
-                {b.url && (
-                  <button className="block-link" aria-label="Open link" title={b.url}
+              )}
+              {timed[i].map(({ ev, id, start, end }) => {
+                const l = layout.get(id) ?? { lane: 0, of: 1 };
+                const h = (end - start) * PX_PER_MIN;
+                return (
+                  <div key={id} className={`event c-${ev.color}${h < 34 ? " tiny" : ""}`}
+                    style={{
+                      top: start * PX_PER_MIN,
+                      height: h,
+                      left: `${(l.lane / l.of) * 100}%`,
+                      width: `calc(${100 / l.of}% - 4px)`,
+                    }}
+                    title={`${ev.title} · ${ev.calendar}`}
                     onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => { e.stopPropagation(); openUrl(b.url!); }}>
-                    🔗
-                  </button>
-                )}
-                <div className="handle bottom" onPointerDown={(e) => begin(e, "resize-end", b.id)} />
-              </div>
-            );
-          })}
-        </div>
+                    onClick={() => onOpenEvent(ev)}>
+                    <div className="block-body">
+                      <span className="block-title">{ev.title}</span>
+                      <span className="block-time">
+                        {fmtClock(ev.start)} – {fmtClock(ev.end)}{ev.location ? ` · ${ev.location}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+              {shown.map((b) => {
+                const l = layout.get(b.id) ?? { lane: 0, of: 1 };
+                const h = (b.end - b.start) * PX_PER_MIN;
+                const active = b.id === activeId;
+                return (
+                  <div key={b.id}
+                    className={`block c-${b.color}${active ? " active" : ""}${h < 34 ? " tiny" : ""}`}
+                    style={{
+                      top: b.start * PX_PER_MIN,
+                      height: h,
+                      left: `${(l.lane / l.of) * 100}%`,
+                      width: `calc(${100 / l.of}% - 4px)`,
+                    }}
+                    onPointerDown={(e) => begin(e, "move", i, b.id)}>
+                    <div className="handle top" onPointerDown={(e) => begin(e, "resize-start", i, b.id)} />
+                    <div className="block-body">
+                      <span className="block-title">{b.title || "Untitled"}</span>
+                      <span className="block-time">{fmtTime(b.start)} – {fmtTime(b.end)}</span>
+                      {b.notes && h >= 70 && <span className="block-notes">{b.notes}</span>}
+                    </div>
+                    {b.url && (
+                      <button className="block-link" aria-label="Open link" title={b.url}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => { e.stopPropagation(); openUrl(b.url!); }}>
+                        🔗
+                      </button>
+                    )}
+                    <div className="handle bottom" onPointerDown={(e) => begin(e, "resize-end", i, b.id)} />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
       </div>
-    </div>
     </div>
   );
 }
 
 const fmtClock = (d: Date) => fmtTime(d.getHours() * 60 + d.getMinutes());
-
-function minutesNow() {
-  const d = new Date();
-  return d.getHours() * 60 + d.getMinutes();
-}
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 

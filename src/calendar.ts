@@ -161,22 +161,34 @@ export function useCalendars() {
   return { sources, setSources, feeds, refreshOne, refreshAll };
 }
 
-/** Events from every calendar for one local day. */
-export function useDayEvents(sources: CalendarSource[], feeds: Record<string, FeedState>, date: Date) {
-  const y = date.getFullYear(), m = date.getMonth(), d = date.getDate();
+export type DayEvent = CalEvent & { color: string; calendar: string };
+
+/** Events from every calendar for `count` local days from `first`, one list per day. */
+export function useRangeEvents(
+  sources: CalendarSource[],
+  feeds: Record<string, FeedState>,
+  first: Date,
+  count: number,
+): DayEvent[][] {
+  const y = first.getFullYear(), m = first.getMonth(), d = first.getDate();
   return useMemo(() => {
-    const from = new Date(y, m, d);
-    const to = new Date(y, m, d + 1);
-    const out: (CalEvent & { color: string; calendar: string })[] = [];
+    const days = Array.from({ length: count }, (_, i) => [new Date(y, m, d + i), new Date(y, m, d + i + 1)] as const);
+    const out: DayEvent[][] = days.map(() => []);
     for (const s of sources) {
       const f = feeds[s.id]?.feed;
       if (!f) continue;
       try {
-        for (const e of eventsBetween(f, s.id, from, to)) out.push({ ...e, color: s.color, calendar: s.name });
+        for (const e of eventsBetween(f, s.id, days[0][0], days[count - 1][1])) {
+          const de = { ...e, color: s.color, calendar: s.name };
+          days.forEach(([from, to], i) => {
+            if (e.start < to && e.end > from) out[i].push(de); // multi-day events show on each day
+          });
+        }
       } catch {
         /* skip a feed that fails to expand */
       }
     }
-    return out.sort((a, b) => a.start.getTime() - b.start.getTime());
-  }, [sources, feeds, y, m, d]);
+    for (const list of out) list.sort((a, b) => a.start.getTime() - b.start.getTime());
+    return out;
+  }, [sources, feeds, y, m, d, count]);
 }

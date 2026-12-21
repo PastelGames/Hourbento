@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdit, DEFAULT_BOUNDS, type Block } from "./engine";
+import { applyEdit, DEFAULT_BOUNDS, insertBlock, type Block } from "./engine";
 
 const blk = (id: string, start: number, end: number): Block => ({ id, title: id, start, end, color: "" });
 const pos = (bs: Block[]) => Object.fromEntries(bs.map((b) => [b.id, [b.start, b.end]]));
@@ -110,6 +110,33 @@ describe("calendar walls", () => {
     const ev = [{ start: 1410, end: 1440 }];
     expect(pos(applyEdit(late, { kind: "move", id: "a", delta: 15 }, "push", B, ev))).toEqual({
       a: [1320, 1380], b: [1380, 1410],
+    });
+  });
+});
+
+describe("insert (moving to another day)", () => {
+  // a 10:00-11:00, b 11:00-11:30 already on the target day
+  const target = [blk("a", 600, 660), blk("b", 660, 690)];
+  it("pushes later blocks down and earlier ones up", () => {
+    expect(pos(insertBlock(target, blk("x", 630, 690), "push"))).toEqual({
+      a: [570, 630], b: [690, 720], x: [630, 690],
+    });
+  });
+  it("respects calendar walls", () => {
+    const wall = [{ start: 690, end: 720 }];
+    expect(pos(insertBlock(target, blk("x", 660, 690), "push", DEFAULT_BOUNDS, wall))).toEqual({
+      a: [600, 660], b: [720, 750], x: [660, 690],
+    });
+  });
+  it("free mode just drops it", () => {
+    expect(pos(insertBlock(target, blk("x", 630, 690), "free"))).toEqual({
+      a: [600, 660], b: [660, 690], x: [630, 690],
+    });
+  });
+  it("overlaps rather than pushing off the day", () => {
+    const late = [blk("a", 1380, 1440)];
+    expect(pos(insertBlock(late, blk("x", 1380, 1440), "push"))).toEqual({
+      a: [1380, 1440], x: [1380, 1440],
     });
   });
 });

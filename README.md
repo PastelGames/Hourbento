@@ -18,6 +18,12 @@ npm run build   # static build in dist/
   On touch: long-press empty space, or tap **+**.
 - **Move**: drag a block. On touch, long-press it first (so the day can still scroll).
 - **Resize**: drag the top or bottom edge.
+- **Day / Week**: toggle in the top bar. The week starts on your locale's first day;
+  arrows move a week at a time; tap a day's header to open it. On phones the week
+  scrolls sideways.
+- **Move between days** (week view): drag a block into another day's column. Blocks
+  that start after where you drop it get pushed down, ones that start before get
+  pushed up (same Push/Shrink/Free rules, calendar events are still walls).
 - **Edit / delete**: tap a block. Each block can have notes and a link; the 🔗
   button on the block opens the link in your browser.
 - **Calendars** (📅 in the top bar): add a calendar's ICS link and its events show
