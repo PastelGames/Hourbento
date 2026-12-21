@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, dueLabel, nextDue, parseTask, pastDayLabel, repeatLabel, splitPasted, taskText, type Task } from "./tasks";
+import { allTags, byDue, dueLabel, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -118,5 +118,33 @@ describe("pastDayLabel", () => {
     expect(pastDayLabel("2026-12-19", now)).toBe(new Date(2026, 11, 19).toLocaleDateString(undefined, { weekday: "short" }));
     expect(pastDayLabel("2026-12-03", now)).toBe(new Date(2026, 11, 3).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
     expect(pastDayLabel("2025-12-03", now)).toContain("2025");
+  });
+});
+
+describe("searchTasks", () => {
+  const t = (id: string, extra: Partial<Task>): Task => ({ id, title: id, done: false, tags: [], created: 0, ...extra });
+  const list = [
+    t("a", { title: "Buy oat milk", tags: ["shop"] }),
+    t("b", { title: "Email Sam", notes: "about the café invoice", tags: ["work"] }),
+    t("c", { title: "Trip", subtasks: [{ id: "s", title: "Pack passport", done: false }] }),
+    t("d", { title: "Read article", url: "https://example.com/milk-facts", done: true }),
+  ];
+  const ids = (q: string) => searchTasks(list, q).map((x) => x.id);
+
+  it("matches title, description, tags, subtasks and link, ignoring case and accents", () => {
+    expect(ids("MILK")).toEqual(["a", "d"]);
+    expect(ids("cafe")).toEqual(["b"]);
+    expect(ids("#work")).toEqual(["b"]);
+    expect(ids("passport")).toEqual(["c"]);
+  });
+
+  it("needs every word, in any order and field", () => {
+    expect(ids("milk #shop")).toEqual(["a"]);
+    expect(ids("sam invoice")).toEqual(["b"]);
+    expect(ids("milk passport")).toEqual([]);
+  });
+
+  it("finds nothing for an empty search", () => {
+    expect(ids("   ")).toEqual([]);
   });
 });

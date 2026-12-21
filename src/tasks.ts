@@ -259,6 +259,23 @@ export function dueLabel(due: string, now = new Date(), time?: number): { text: 
   return { text: `${r.text} ${fmtTime(time)}`, tone: late ? "overdue" : r.tone };
 }
 
+/** Lower case, without accents: "Café" and "cafe" match. */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Tasks matching a search: every word must appear somewhere in the title,
+ * description, tags, subtasks or link ("milk #shop" finds "Buy oat milk" tagged
+ * #shop). Empty search: none.
+ */
+export function searchTasks(tasks: Task[], query: string): Task[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return tasks.filter((t) => {
+    const hay = fold([t.title, t.notes ?? "", t.url ?? "", ...t.tags.map((g) => "#" + g), ...(t.subtasks ?? []).map((x) => x.title)].join("\n"));
+    return words.every((w) => hay.includes(w));
+  });
+}
+
 /** Which earlier day a task was due, briefly: "Yesterday", "Sat" (this past week), "Dec 3". */
 export function pastDayLabel(due: string, now = new Date()): string {
   const [y, m, d] = due.split("-").map(Number);

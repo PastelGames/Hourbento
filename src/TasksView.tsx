@@ -6,7 +6,7 @@ import {
   type Field, type Filter, type FilterApi, type Rule, type SortBy, type ValueKind,
 } from "./filters";
 import {
-  allTags, byDue, dueLabel, parseTask, scheduleIndex, splitPasted, taskText,
+  allTags, byDue, dueLabel, parseTask, scheduleIndex, searchTasks, splitPasted, taskText,
   PRIORITY_LABEL, repeatLabel, UNIT_WORD, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
@@ -49,6 +49,19 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
   const [showDone, setShowDone] = useState(false);
   const [railOpen, setRailOpen] = useState(false); // narrow layouts: the full tag list
   const [importing, setImporting] = useState(false);
+  // search: across all tasks, whatever list or filter is open
+  const [query, setQuery] = useState<string | null>(null);
+  const searching = query !== null;
+  const q = query?.trim() ?? "";
+  const stopSearch = () => setQuery(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && (e.target.closest("input, textarea, select, [contenteditable]") !== null);
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); setQuery((v) => v ?? ""); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
@@ -104,20 +117,24 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
   const otherFilters = filters.list.filter((f) => !f.pinned);
   const filterCount = (f: Filter) => all.filter((t) => (wantsDone(f) || !t.done) && matches(t, f, ctx)).length;
 
-  const matching = active
+  const matching = searching
+    ? searchTasks(all, q)
+    : active
     ? all.filter((t) => matches(t, active, ctx))
     : all.filter((t) => inScope(t) && filter.every((g) => t.tags.includes(g)));
   const open = matching.filter((t) => !t.done).sort(active ? sorter(active.sort) : byDue);
   // a filter for finished tasks shows them without opening "Done"
-  const doneOpen = showDone || (!!active && wantsDone(active));
+  const doneOpen = showDone || (!!active && wantsDone(active)) || (searching && !!q);
   const done = matching.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
 
-  const toggleTag = (g: string) => { leaveFilter(); setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g])); };
-  const pickScope = (s: Scope) => { setScope(s); setFilter([]); leaveFilter(); };
+  const toggleTag = (g: string) => { leaveFilter(); stopSearch(); setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g])); };
+  const pickScope = (s: Scope) => { setScope(s); setFilter([]); leaveFilter(); stopSearch(); };
 
   // Sections: by pinned filter and tag in "All" (a task goes in the first that fits), by day in Today/Upcoming.
   const sections: { key: string; head: ReactNode; tasks: Task[] }[] = [];
-  if (!active && scope === "all" && filter.length === 0 && (pinned.length > 0 || pinnedFilters.length > 0)) {
+  if (searching) {
+    sections.push({ key: "~all", head: null, tasks: open });
+  } else if (!active && scope === "all" && filter.length === 0 && (pinned.length > 0 || pinnedFilters.length > 0)) {
     const left = new Set(open);
     for (const f of pinnedFilters) {
       const ts = open.filter((t) => left.has(t) && matches(t, f, ctx));
@@ -162,7 +179,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
     );
   };
 
-  const title = active ? active.name.trim() || "New filter" : SCOPES.find((s) => s.id === scope)!.label;
+  const title = searching ? "Search" : active ? active.name.trim() || "New filter" : SCOPES.find((s) => s.id === scope)!.label;
   // new tasks in a filter get its tags (and today, if it's about today), so they show up in it
   const addTags = active ? (active.match === "all" ? active.rules.filter((r) => r.field === "tag" && r.op === "has" && r.value).map((r) => r.value!) : []) : filter;
   const addDue = active
@@ -270,17 +287,21 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
       <section className="task-main-col">
         <header className="tasks-head">
           <h2>{title}</h2>
-          {active && !draft && (
+          {active && !draft && !searching && (
             <span className="rule-chips">
               {active.rules.map((r, i) => (
                 <span key={r.id} className="rule-chip">{i > 0 && active.match === "any" && <em>or </em>}{describe(r)}</span>
               ))}
             </span>
           )}
-          {filter.map((g) => <TagChip key={g} tag={g} on onClick={() => toggleTag(g)} />)}
-          {filter.length > 0 && <button type="button" className="btn ghost small" onClick={() => setFilter([])}>Clear</button>}
+          {!searching && filter.map((g) => <TagChip key={g} tag={g} on onClick={() => toggleTag(g)} />)}
+          {!searching && filter.length > 0 && <button type="button" className="btn ghost small" onClick={() => setFilter([])}>Clear</button>}
           <span className="spacer" />
-          {!selecting && !draft && (saved
+          {!selecting && !draft && !searching && all.length > 0 && (
+            <button type="button" className="btn ghost small search-btn" aria-label="Search tasks" title="Search tasks (/)"
+              onClick={() => setQuery("")}>🔍</button>
+          )}
+          {!selecting && !draft && !searching && (saved
             ? <>
                 <button type="button" className={`btn ghost small pin-btn${saved.pinned ? " on" : ""}`} aria-pressed={!!saved.pinned}
                   title={saved.pinned ? "Unpin: take it out of Pinned and All tasks" : "Pin: keep it with your pinned tags, and give it a section in All tasks"}
@@ -306,13 +327,28 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
             onSave={() => { filters.put({ ...draft, name: draft.name.trim() || "Untitled filter" }); setActiveId(draft.id); setDraft(null); }}
             onCancel={() => setDraft(null)}
             onDelete={() => { filters.remove(draft.id); leaveFilter(); }} />
+        ) : searching ? (
+          <form className="task-search" role="search" onSubmit={(e) => e.preventDefault()}>
+            <input className="field" type="search" autoFocus value={query ?? ""} aria-label="Search all tasks"
+              placeholder="Search all tasks: words, #tags…" enterKeyHint="search" autoCapitalize="none"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); stopSearch(); } }} />
+            <button type="button" className="btn tonal" onClick={stopSearch}>Done</button>
+          </form>
         ) : (
           <AddTask key={active?.id ?? scope} filter={addTags} defaultDue={addDue} onAdd={api.add} />
         )}
 
         <div className="task-list">
           {canDrag && open.length > 0 && <p className="hint drag-hint">Drag a task onto a block, or onto empty time to plan it.</p>}
-          {open.length === 0 && (
+          {searching && (
+            <p className="hint search-summary" aria-live="polite">
+              {!q ? "Finds words in titles, descriptions, #tags, subtasks and links, across all your tasks."
+                : matching.length === 0 ? `No tasks match “${q}”.`
+                : `${matching.length} ${matching.length === 1 ? "task" : "tasks"}${done.length ? ` (${done.length} done)` : ""}`}
+            </p>
+          )}
+          {open.length === 0 && !searching && (
             <p className="hint empty">
               {all.length === 0
                 ? "No tasks yet. Add one above, or from inside a block. Tags like #work or #home sort them; pin a tag to give it its own section."
