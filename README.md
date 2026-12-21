@@ -58,6 +58,16 @@ npm run app:build    # installers in src-tauri/target/release/bundle/
 ```
 
 Windows gives an `.msi` and a setup `.exe`; macOS gives a `.app` and a `.dmg`.
+
+**Windows long paths:** if the project sits in a deeply nested folder, the linker
+fails with `LNK1104: cannot open file ...build_script_build.exe` (260-character path
+limit). Point the Rust build output somewhere short before building:
+
+```
+$env:CARGO_TARGET_DIR = "$env:USERPROFILE\dp-target"
+```
+
+The bundles then land in that folder's `release\bundle\`.
 Mac builds must be made on a Mac (or in CI).
 
 ### Mobile
