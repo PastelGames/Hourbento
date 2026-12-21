@@ -67,7 +67,11 @@ Data is saved on the device (localStorage) and works fully offline. Signing in
 - **Pin** a tag (📌, or *Pin tags* on a phone) to put it at the top of the sidebar
   and give it its own section in All tasks. ↑ ↓ reorder pinned tags. Pins sync.
 - **Due dates**: the 📅 button next to the new-task field, or tap a task to change
-  its text, tags and due date.
+  its text, tags, due date and priority.
+- **Priority**: type `!1` (high), `!2` (medium) or `!3` (low), or use the ⚑ button.
+  The checkbox shows it in red, orange or blue, and higher priority sorts first.
+- **Side by side**, drag a task onto a block to add it to that block, or onto empty
+  time to make a 1-hour block for it (neighbours move like in your drag mode).
 - A block can have tasks, but doesn't have to: in the block's editor, type to find
   an open task or press Enter to make a new one. Tick them off right on the block
   (it shows *done/total* next to the time). The task list shows where each task is

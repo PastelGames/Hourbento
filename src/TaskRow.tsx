@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { colorVars, usePalette } from "./palette";
-import type { Task } from "./tasks";
+import { PRIORITY_LABEL, type Priority, type Task } from "./tasks";
+
+/** Drag data type for a task dragged from the list onto the timeline. */
+export const TASK_MIME = "application/x-planner-task";
 
 /** A tag always gets the same palette colour. */
 function tagSlot(tag: string, n: number) {
@@ -21,10 +24,13 @@ export function TagChip({ tag, on, onClick }: { tag: string; on?: boolean; onCli
   );
 }
 
-export function Check({ done, onToggle, label }: { done: boolean; onToggle: () => void; label: string }) {
+export function Check({ done, onToggle, label, priority }: {
+  done: boolean; onToggle: () => void; label: string; priority?: Priority;
+}) {
   return (
-    <button type="button" role="checkbox" aria-checked={done} aria-label={label}
-      className={`check${done ? " on" : ""}`}
+    <button type="button" role="checkbox" aria-checked={done}
+      aria-label={priority ? `${label} (${PRIORITY_LABEL[priority]} priority)` : label}
+      className={`check${done ? " on" : ""}${priority ? ` p${priority}` : ""}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => { e.stopPropagation(); onToggle(); }}>
       {done && <svg viewBox="0 0 16 16" aria-hidden><path d="M3.5 8.5l3 3 6-7" /></svg>}
@@ -40,12 +46,21 @@ type Props = {
   /** A line under the title, e.g. where it's scheduled. */
   sub?: ReactNode;
   onTitleClick?: () => void;
+  /** Let the row be dragged onto the timeline. */
+  draggable?: boolean;
 };
 
-export function TaskRow({ task, onToggle, children, sub, onTitleClick }: Props) {
+export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable }: Props) {
   return (
-    <div className={`task-row${task.done ? " done" : ""}`}>
-      <Check done={task.done} onToggle={onToggle} label={task.title} />
+    <div className={`task-row${task.done ? " done" : ""}${draggable ? " draggable" : ""}`} draggable={draggable}
+      onDragStart={draggable ? (e) => {
+        e.dataTransfer.setData(TASK_MIME, task.id);
+        e.dataTransfer.setData("text/plain", task.title);
+        e.dataTransfer.effectAllowed = "copyLink";
+        document.body.classList.add("dragging-task");
+      } : undefined}
+      onDragEnd={draggable ? () => document.body.classList.remove("dragging-task") : undefined}>
+      <Check done={task.done} onToggle={onToggle} label={task.title} priority={task.priority} />
       <div className="task-main">
         <span className="task-title" onClick={onTitleClick} role={onTitleClick ? "button" : undefined}
           tabIndex={onTitleClick ? 0 : undefined}

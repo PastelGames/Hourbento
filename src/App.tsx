@@ -172,7 +172,7 @@ export default function App() {
       </main>}
       {showTaskPane && (
         <aside className="card tasks-pane" aria-label="Tasks">
-          <TasksView api={tasks} pins={pins}
+          <TasksView api={tasks} pins={pins} canDrag={panes === "both"}
             onOpenDay={(d) => { setDate(d); setView("day"); if (panes === "tasks") setPanes("plan"); }} />
         </aside>
       )}

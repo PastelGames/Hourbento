@@ -9,6 +9,17 @@ describe("tasks", () => {
     expect(parseTask("Fix issue#42 #dev-ops #dev-ops")).toEqual({ title: "Fix issue#42", tags: ["dev-ops"] });
   });
 
+  it("reads !1 !2 !3 as priority", () => {
+    expect(parseTask("Fix jump #gamedev !1")).toEqual({ title: "Fix jump", tags: ["gamedev"], priority: 1 });
+    expect(parseTask("!3 Tidy up")).toEqual({ title: "Tidy up", tags: [], priority: 3 });
+    expect(parseTask("Wow! 1 thing !4")).toEqual({ title: "Wow! 1 thing !4", tags: [] });
+  });
+
+  it("sorts higher priority first on the same day", () => {
+    const mk = (id: string, priority?: 1 | 2 | 3): Task => ({ id, title: id, tags: [], done: false, created: 0, due: "2026-12-22", priority });
+    expect([mk("none"), mk("low", 3), mk("high", 1)].sort(byDue).map((t) => t.id)).toEqual(["high", "low", "none"]);
+  });
+
   it("round-trips through the edit text", () => {
     const t = parseTask(taskText({ title: "Buy oat milk", tags: ["home", "errands"] }));
     expect(t).toEqual({ title: "Buy oat milk", tags: ["home", "errands"] });

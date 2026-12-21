@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import * as db from "./db";
 import { dateKey, fmtTime } from "./store";
 import {
   allTags, byDue, dueLabel, parseTask, scheduleIndex, taskText,
-  type PinApi, type Task, type TaskApi,
+  PRIORITY_LABEL, type PinApi, type Priority, type Task, type TaskApi,
 } from "./tasks";
 import { TagChip, TaskRow } from "./TaskRow";
 
@@ -12,6 +13,8 @@ type Props = {
   api: TaskApi;
   pins: PinApi;
   onOpenDay: (d: Date) => void;
+  /** Rows can be dragged onto the time blocks (side by side). */
+  canDrag?: boolean;
 };
 
 const SCOPES: { id: Scope; label: string; icon: string }[] = [
@@ -31,7 +34,7 @@ export function DueChip({ due }: { due: string }) {
 }
 
 /** The tasks view: a sidebar of views and tags, and the list. */
-export function TasksView({ api, pins, onOpenDay }: Props) {
+export function TasksView({ api, pins, onOpenDay, canDrag }: Props) {
   const [scope, setScope] = useState<Scope>("all");
   const [filter, setFilter] = useState<string[]>([]);
   const [showDone, setShowDone] = useState(false);
@@ -44,7 +47,13 @@ export function TasksView({ api, pins, onOpenDay }: Props) {
   const others = tags.filter((g) => !pinned.includes(g));
   const openCount = (pred: (t: Task) => boolean) => all.filter((t) => !t.done && pred(t)).length;
   const inScope = (t: Task) => (scope === "today" ? !!t.due && t.due <= today : scope === "upcoming" ? !!t.due : true);
-  const scheduled = useMemo(() => scheduleIndex(), [api.tasks]);
+  // where tasks are planned changes when blocks change, so re-read on any day edit
+  const [dayEdits, setDayEdits] = useState(0);
+  useEffect(() => db.subscribe((keys) => {
+    if (keys.some((k) => /^\d{4}-\d{2}-\d{2}$/.test(k))) setDayEdits((n) => n + 1);
+  }), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const scheduled = useMemo(() => scheduleIndex(), [api.tasks, dayEdits]);
 
   const matching = all.filter((t) => inScope(t) && filter.every((g) => t.tags.includes(g)));
   const open = matching.filter((t) => !t.done).sort(byDue);
@@ -161,6 +170,7 @@ export function TasksView({ api, pins, onOpenDay }: Props) {
         <AddTask filter={filter} defaultDue={scope === "today" ? today : undefined} onAdd={api.add} />
 
         <div className="task-list">
+          {canDrag && open.length > 0 && <p className="hint drag-hint">Drag a task onto a block, or onto empty time to plan it.</p>}
           {open.length === 0 && (
             <p className="hint empty">
               {all.length === 0
@@ -171,7 +181,7 @@ export function TasksView({ api, pins, onOpenDay }: Props) {
           {sections.map((s) => (
             <div key={s.key} className="task-section">
               {s.head && <div className={`section-head${s.key === "overdue" ? " overdue" : ""}`}>{s.head}<span>{s.tasks.length}</span></div>}
-              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} where={where(t)} showDue={scope === "all" || s.key === "overdue"} />)}
+              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} where={where(t)} draggable={canDrag} showDue={scope === "all" || s.key === "overdue"} />)}
             </div>
           ))}
           {done.length > 0 && (
@@ -193,15 +203,24 @@ function AddTask({ filter, defaultDue, onAdd }: {
 }) {
   const [text, setText] = useState("");
   const [due, setDue] = useState("");
+  const [prio, setPrio] = useState<Priority | undefined>();
   const effectiveDue = due || defaultDue || "";
+  const typed = parseTask(text).priority;
+  const shownPrio = typed ?? prio;
   const ok = !!parseTask(text).title;
   return (
     <form className="task-add" onSubmit={(e) => {
       e.preventDefault();
-      if (onAdd(text, filter, effectiveDue || undefined)) { setText(""); setDue(""); }
+      if (onAdd(text, filter, effectiveDue || undefined, prio)) { setText(""); setDue(""); setPrio(undefined); }
     }}>
       <input className="field" value={text} onChange={(e) => setText(e.target.value)} aria-label="New task"
-        placeholder={filter.length ? `New task (gets ${filter.map((g) => "#" + g).join(" ")})` : "New task… use #tags"} />
+        placeholder={filter.length ? `New task (gets ${filter.map((g) => "#" + g).join(" ")})` : "New task… #tags, !1 for high priority"} />
+      <button type="button" className={`prio-pick${shownPrio ? ` p${shownPrio}` : ""}`}
+        title={`Priority: ${shownPrio ? PRIORITY_LABEL[shownPrio] : "none"} (or type !1, !2, !3)`}
+        aria-label={`Priority: ${shownPrio ? PRIORITY_LABEL[shownPrio] : "none"}`}
+        onClick={() => setPrio((p) => (p === undefined ? 1 : p === 3 ? undefined : ((p + 1) as Priority)))}>
+        {shownPrio ? `!${shownPrio}` : "⚑"}
+      </button>
       <label className={`due-pick${effectiveDue ? " set" : ""}`} title="Due date">
         <span aria-hidden>{effectiveDue ? dueLabel(effectiveDue).text : "📅"}</span>
         <input type="date" value={effectiveDue} aria-label="Due date" onChange={(e) => setDue(e.target.value)} />
@@ -211,16 +230,20 @@ function AddTask({ filter, defaultDue, onAdd }: {
   );
 }
 
-function Row({ task, api, where, showDue = true }: { task: Task; api: TaskApi; where: ReactNode; showDue?: boolean }) {
-  const [edit, setEdit] = useState<{ text: string; due: string } | null>(null);
+function Row({ task, api, where, showDue = true, draggable }: {
+  task: Task; api: TaskApi; where: ReactNode; showDue?: boolean; draggable?: boolean;
+}) {
+  const [edit, setEdit] = useState<{ text: string; due: string; priority?: Priority } | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   const save = () => {
     if (!edit) return;
-    const { title, tags } = parseTask(edit.text);
+    const { title, tags, priority: typed } = parseTask(edit.text);
     if (title) {
       const next: Task = { ...task, title, tags };
       if (edit.due) next.due = edit.due; else delete next.due;
+      const p = typed ?? edit.priority;
+      if (p) next.priority = p; else delete next.priority;
       api.update(next);
     }
     setEdit(null);
@@ -243,6 +266,17 @@ function Row({ task, api, where, showDue = true }: { task: Task; api: TaskApi; w
             <input type="date" value={edit.due} onChange={(e) => setEdit({ ...edit, due: e.target.value })} />
           </label>
           {edit.due && <button type="button" className="btn ghost small" onClick={() => setEdit({ ...edit, due: "" })}>No date</button>}
+        </div>
+        <div className="task-edit-row">
+          <div className="prio-seg" role="radiogroup" aria-label="Priority">
+            {([undefined, 1, 2, 3] as (Priority | undefined)[]).map((p) => (
+              <button key={p ?? 0} type="button" role="radio" aria-checked={edit.priority === p}
+                className={`${p ? `p${p}` : ""}${edit.priority === p ? " on" : ""}`}
+                onClick={() => setEdit({ ...edit, priority: p })}>
+                {p ? PRIORITY_LABEL[p] : "None"}
+              </button>
+            ))}
+          </div>
           <span className="spacer" />
           <button type="button" className="btn ghost small danger" onClick={() => api.remove(task.id)}>Delete</button>
           <button type="submit" className="btn primary small">Save</button>
@@ -252,8 +286,8 @@ function Row({ task, api, where, showDue = true }: { task: Task; api: TaskApi; w
   }
 
   return (
-    <TaskRow task={task} onToggle={() => api.toggle(task.id)}
+    <TaskRow task={task} onToggle={() => api.toggle(task.id)} draggable={draggable && !task.done}
       sub={(showDue && task.due && !task.done) || where ? <>{showDue && task.due && !task.done && <DueChip due={task.due} />}{where}</> : undefined}
-      onTitleClick={() => setEdit({ text: taskText(task), due: task.due ?? "" })} />
+      onTitleClick={() => setEdit({ text: taskText(task), due: task.due ?? "", priority: task.priority })} />
   );
 }

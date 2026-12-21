@@ -17,27 +17,35 @@ export type Task = {
   doneAt?: number;
   /** Due date as a day key, "2026-12-28". */
   due?: string;
+  /** 1 = high, 2 = medium, 3 = low; none when unset. */
+  priority?: Priority;
   /** Deleted tasks stay as a marker so the deletion syncs. */
   deleted?: true;
 };
+
+export type Priority = 1 | 2 | 3;
 
 export const taskKey = (id: string) => `task-${id}`;
 const isTaskKey = (k: string) => k.startsWith("task-");
 
 const TAG = /(^|\s)#([\p{L}\p{N}_-]+)/gu;
 
-/** "Email Sam #work #quick" -> title "Email Sam", tags ["work", "quick"]. */
-export function parseTask(text: string): { title: string; tags: string[] } {
+const PRIO = /(^|\s)!([123])(?=\s|$)/g;
+
+/** "Email Sam #work !1" -> title "Email Sam", tags ["work"], priority 1. */
+export function parseTask(text: string): { title: string; tags: string[]; priority?: Priority } {
   const tags: string[] = [];
   for (const m of text.matchAll(TAG)) {
     const t = m[2].toLowerCase();
     if (!tags.includes(t)) tags.push(t);
   }
-  const title = text.replace(TAG, " ").replace(/\s+/g, " ").trim();
-  return { title, tags };
+  let priority: Priority | undefined;
+  for (const m of text.matchAll(PRIO)) priority = Number(m[2]) as Priority;
+  const title = text.replace(TAG, " ").replace(PRIO, " ").replace(/\s+/g, " ").trim();
+  return priority ? { title, tags, priority } : { title, tags };
 }
 
-/** Back to editable text: "Email Sam #work #quick". */
+/** Back to editable text: "Email Sam #work #quick" (priority has its own buttons). */
 export const taskText = (t: Pick<Task, "title" | "tags">) => [t.title, ...t.tags.map((g) => `#${g}`)].join(" ").trim();
 
 function loadAll(): Record<string, Task> {
@@ -66,11 +74,12 @@ export function useTasks() {
   const put = useCallback((t: Task) => db.write(taskKey(t.id), t), []);
 
   const add = useCallback(
-    (text: string, extraTags: string[] = [], due?: string): Task | null => {
-      const { title, tags } = parseTask(text);
+    (text: string, extraTags: string[] = [], due?: string, prio?: Priority): Task | null => {
+      const { title, tags, priority } = parseTask(text);
       if (!title) return null;
       const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created: Date.now() };
       if (due) t.due = due;
+      if (priority ?? prio) t.priority = priority ?? prio;
       put(t);
       return t;
     },
@@ -144,11 +153,15 @@ export function dueLabel(due: string, now = new Date()): { text: string; tone: D
   return { text: short, tone: "later" };
 }
 
-/** Open tasks first by due date (undated last), then newest first. */
+/** By due date (undated last), then priority (unset last), then newest first. */
 export function byDue(a: Task, b: Task) {
   if (a.due !== b.due) return !a.due ? 1 : !b.due ? -1 : a.due < b.due ? -1 : 1;
+  const pa = a.priority ?? 4, pb = b.priority ?? 4;
+  if (pa !== pb) return pa - pb;
   return b.created - a.created;
 }
+
+export const PRIORITY_LABEL: Record<Priority, string> = { 1: "High", 2: "Medium", 3: "Low" };
 
 // ---------- pinned tags ----------
 
