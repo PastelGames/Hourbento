@@ -56,7 +56,26 @@ npm run build   # static build in dist/
 Data is saved on the device (localStorage) and works fully offline. Signing in
 (☁️) syncs it across devices.
 
-### Tasks
+### Reminders
+
+Tap 🔕 in the bar to turn reminders on for this device (each device has its own
+settings, so your phone can remind you and your PC can stay quiet). Choose when:
+
+- **Time blocks**: when they start, or 5–60 minutes before. A block that carries on
+  straight from one with the same name doesn't remind again.
+- **Tasks with a due time**: at the due time or before.
+- **Calendar events**: off at first, since calendar apps usually remind you already.
+- **Morning list**: what's due today (and overdue) at 6–10am.
+
+*Coming up* shows the next few. *Send a test* shows what they look like.
+
+Where they come from:
+
+- **Browser**: while the tab is open.
+- **Windows/Mac app**: while Day Planner is open (minimised is fine).
+- **iPhone/iPad/Android**: the next two days are scheduled with the system, so they
+  come with the app closed; they're re-scheduled when plans change or you open it.
+## Tasks
 
 - **Plan / Tasks / Both** at the top switches between the time blocks, the tasks,
   or both side by side (Both needs a window at least 960px wide).

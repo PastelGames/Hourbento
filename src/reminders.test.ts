@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import type { Block } from "./engine";
+import { DEFAULT_PREFS, due, numericId, upcoming, type ReminderPrefs } from "./reminders";
+import type { Task } from "./tasks";
+
+const now = new Date(2026, 11, 21, 8, 0); // Mon 21 Dec, 8:00
+const on: ReminderPrefs = { ...DEFAULT_PREFS, on: true, blocks: 5, tasks: 0, events: null, summary: null };
+const blk = (id: string, start: number, end: number, title = id, taskIds?: string[]): Block => ({ id, title, start, end, color: "0", taskIds });
+const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: id, done: false, tags: [], created: 0, ...extra });
+const days = (m: Record<string, Block[]>) => (k: string) => m[k] ?? [];
+const hm = (t: number) => { const d = new Date(t); return `${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+describe("upcoming reminders", () => {
+  it("is empty when off", () => {
+    expect(upcoming({ ...on, on: false }, now, days({ "2026-12-21": [blk("a", 600, 660)] }), [], [])).toEqual([]);
+  });
+
+  it("reminds before blocks, today and tomorrow, with attached open tasks", () => {
+    const r = upcoming(on, now, days({
+      "2026-12-21": [blk("gym", 600, 660, "Gym", ["t1", "t2"])],
+      "2026-12-22": [blk("x", 540, 600, "")],
+    }), [task("t1"), task("t2", { done: true })], []);
+    expect(r.map((x) => [hm(x.at), x.title, x.body])).toEqual([
+      ["21 9:55", "Gym", "In 5 min · 10:00am – 11:00am · 1 task"],
+      ["22 8:55", "Untitled block", "In 5 min · 9:00am – 10:00am"],
+    ]);
+  });
+
+  it("skips a block that carries straight on from one with the same name", () => {
+    const r = upcoming(on, now, days({ "2026-12-21": [blk("a", 600, 660, "Work"), blk("b", 660, 720, "Work"), blk("c", 720, 780, "Lunch")] }), [], []);
+    expect(r.map((x) => x.title)).toEqual(["Work", "Lunch"]);
+  });
+
+  it("reminds about timed tasks that are still open", () => {
+    const r = upcoming({ ...on, blocks: null, tasks: 15 }, now, days({}), [
+      task("Pay", { due: "2026-12-21", dueTime: 900 }),
+      task("Done", { due: "2026-12-21", dueTime: 900, done: true }),
+      task("Untimed", { due: "2026-12-21" }),
+    ], []);
+    expect(r.map((x) => [hm(x.at), x.title, x.body])).toEqual([["21 14:45", "Pay", "Due in 15 min · 3:00pm"]]);
+  });
+
+  it("reminds about timed calendar events, not all-day ones", () => {
+    const r = upcoming({ ...on, blocks: null, events: 10 }, now, days({}), [], [
+      { id: "e1", title: "Dentist", start: new Date(2026, 11, 21, 14, 30), allDay: false },
+      { id: "e2", title: "Holiday", start: new Date(2026, 11, 21), allDay: true },
+    ]);
+    expect(r.map((x) => [hm(x.at), x.title])).toEqual([["21 14:20", "Dentist"]]);
+  });
+
+  it("sends a morning list of today's tasks, overdue included", () => {
+    const r = upcoming({ ...on, blocks: null, tasks: null, summary: 540 }, now, days({}), [
+      task("A", { due: "2026-12-21" }), task("B", { due: "2026-12-19" }), task("C", { due: "2026-12-25" }),
+    ], [], 1);
+    expect(r.map((x) => [hm(x.at), x.title, x.body])).toEqual([["21 9:00", "2 tasks due today (1 overdue)", "A, B"]]);
+  });
+
+  it("gives a moved block a new id, so it reminds again", () => {
+    const a = upcoming(on, now, days({ "2026-12-21": [blk("a", 600, 660)] }), [], [], 1)[0].id;
+    const b = upcoming(on, now, days({ "2026-12-21": [blk("a", 660, 720)] }), [], [], 1)[0].id;
+    expect(a).not.toBe(b);
+  });
+});
+
+describe("due", () => {
+  const list = [
+    { id: "old", at: 1000, title: "", body: "" },
+    { id: "now", at: 60_000 * 20, title: "", body: "" },
+    { id: "later", at: 60_000 * 30, title: "", body: "" },
+  ];
+  it("fires ones whose time came recently and weren't shown", () => {
+    expect(due(list, 60_000 * 21, {}).map((r) => r.id)).toEqual(["now"]);
+    expect(due(list, 60_000 * 21, { now: 1 })).toEqual([]);
+  });
+});
+
+it("numeric ids are stable positive 31-bit numbers", () => {
+  expect(numericId("b:x")).toBe(numericId("b:x"));
+  expect(numericId("b:x")).not.toBe(numericId("b:y"));
+  expect(numericId("b:x")).toBeGreaterThan(0);
+  expect(numericId("b:x")).toBeLessThan(2 ** 31);
+});

@@ -1,0 +1,128 @@
+// Which reminders are coming up: pure, so it can be tested. Delivering them
+// (browser, Windows/Mac app, phone) is in notify.ts.
+
+import type { Block } from "./engine";
+import { addDays, dateKey, fmtTime } from "./store";
+import type { Task } from "./tasks";
+
+/** Minutes before; 0 = when it starts; null = off. */
+export type Lead = number | null;
+
+/** Per device: you may want reminders on your phone but not on your PC. */
+export type ReminderPrefs = {
+  on: boolean;
+  blocks: Lead;
+  tasks: Lead;
+  events: Lead;
+  /** Morning list of what's due today, at this minute of the day; null = off. */
+  summary: number | null;
+};
+
+export const DEFAULT_PREFS: ReminderPrefs = { on: false, blocks: 5, tasks: 0, events: null, summary: 9 * 60 };
+
+export type Reminder = {
+  /** Stable: the same block at the same time is the same reminder, so it fires once. */
+  id: string;
+  at: number;
+  title: string;
+  body: string;
+};
+
+export type TimedEvent = { id: string; title: string; start: Date; allDay: boolean };
+
+const ahead = (lead: number) => (lead === 0 ? "Starting now" : `In ${lead} min`);
+const at = (day: Date, min: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, min).getTime();
+
+/** Reminders for `days` days starting today, sorted, including ones that just passed. */
+export function upcoming(
+  prefs: ReminderPrefs,
+  now: Date,
+  blocksFor: (key: string) => Block[],
+  tasks: Task[],
+  events: TimedEvent[],
+  days = 2,
+): Reminder[] {
+  if (!prefs.on) return [];
+  const out: Reminder[] = [];
+  const open = tasks.filter((t) => !t.done);
+
+  for (let i = 0; i < days; i++) {
+    const day = addDays(now, i);
+    const key = dateKey(day);
+
+    if (prefs.blocks !== null) {
+      const lead = prefs.blocks;
+      const blocks = [...blocksFor(key)].sort((a, b) => a.start - b.start);
+      blocks.forEach((b, j) => {
+        // a block that carries straight on from one with the same name isn't a new start
+        const prev = blocks[j - 1];
+        if (prev && prev.end === b.start && prev.title.trim() && prev.title.trim() === b.title.trim()) return;
+        const left = (b.taskIds ?? []).filter((id) => open.some((t) => t.id === id)).length;
+        out.push({
+          id: `b:${key}:${b.id}:${b.start}:${lead}`,
+          at: at(day, b.start - lead),
+          title: b.title.trim() || "Untitled block",
+          body: `${ahead(lead)} · ${fmtTime(b.start)} – ${fmtTime(b.end)}${left ? ` · ${left} ${left === 1 ? "task" : "tasks"}` : ""}`,
+        });
+      });
+    }
+
+    if (prefs.tasks !== null) {
+      const lead = prefs.tasks;
+      for (const t of open) {
+        if (t.due !== key || t.dueTime === undefined) continue;
+        out.push({
+          id: `t:${t.id}:${key}:${t.dueTime}:${lead}`,
+          at: at(day, t.dueTime - lead),
+          title: t.title,
+          body: lead === 0 ? `Due now · ${fmtTime(t.dueTime)}` : `Due in ${lead} min · ${fmtTime(t.dueTime)}`,
+        });
+      }
+    }
+
+    if (prefs.events !== null) {
+      const lead = prefs.events;
+      for (const e of events) {
+        if (e.allDay || dateKey(e.start) !== key) continue;
+        const min = e.start.getHours() * 60 + e.start.getMinutes();
+        out.push({
+          id: `e:${e.id}:${e.start.getTime()}:${lead}`,
+          at: e.start.getTime() - lead * 60_000,
+          title: e.title || "Event",
+          body: `${ahead(lead)} · ${fmtTime(min)}`,
+        });
+      }
+    }
+
+    if (prefs.summary !== null) {
+      // what's due that day (and anything still overdue)
+      const due = open.filter((t) => t.due && t.due <= key);
+      if (due.length) {
+        const late = due.filter((t) => t.due! < key).length;
+        const names = due.slice(0, 3).map((t) => t.title).join(", ") + (due.length > 3 ? ", …" : "");
+        out.push({
+          id: `s:${key}:${prefs.summary}`,
+          at: at(day, prefs.summary),
+          title: `${due.length} ${due.length === 1 ? "task" : "tasks"} due today${late ? ` (${late} overdue)` : ""}`,
+          body: names,
+        });
+      }
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Which reminders to show now: their time has come since the last check (up to
+ * `grace` late, e.g. the app was asleep), and they haven't been shown yet.
+ */
+export function due(list: Reminder[], now: number, shown: Record<string, number>, grace = 10 * 60_000): Reminder[] {
+  return list.filter((r) => r.at <= now && r.at > now - grace && !(r.id in shown));
+}
+
+/** A stable 31-bit number for a reminder id (phones want numeric notification ids). */
+export function numericId(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 1) || 1;
+}

@@ -14,6 +14,8 @@ import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
 import { usePinnedTags, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
+import { useReminderPrefs, useReminders } from "./notify";
+import { Reminders } from "./ReminderSheet";
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -74,6 +76,15 @@ export default function App() {
   const palettes = usePalettes();
   const [showPalettes, setShowPalettes] = useState(false);
   const closePalettes = useCallback(() => setShowPalettes(false), []);
+
+  // reminders: today's and tomorrow's events, whatever is on screen
+  const [remindPrefs, setRemindPrefs] = useReminderPrefs();
+  const [showRemind, setShowRemind] = useState(false);
+  const closeRemind = useCallback(() => setShowRemind(false), []);
+  const soonEvents = useRangeEvents(cals.sources, cals.feeds, new Date(new Date().setHours(0, 0, 0, 0)), 2);
+  const flatSoon = useMemo(() => soonEvents.flat(), [soonEvents]);
+  const taskList = useMemo(() => Object.values(tasks.tasks), [tasks.tasks]);
+  const upcomingReminders = useReminders(remindPrefs, taskList, flatSoon);
 
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
@@ -141,6 +152,10 @@ export default function App() {
           <button className="icon-btn" aria-label="Default week" title="Default week" onClick={() => setShowTpl(true)}>📋</button>
           </>}
           <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
+          <button className={`icon-btn remind-btn${remindPrefs.on ? " on" : ""}`} aria-label={`Reminders ${remindPrefs.on ? "on" : "off"}`}
+            title={remindPrefs.on ? "Reminders on" : "Reminders"} onClick={() => setShowRemind(true)}>
+            {remindPrefs.on ? "🔔" : "🔕"}
+          </button>
           {account.configured && (
             <button className="icon-btn sync-btn" aria-label={`Sync: ${statusText(account.status)}`}
               title={account.email ? statusText(account.status) : "Sign in to sync"} onClick={() => setShowAccount(true)}>
@@ -202,6 +217,7 @@ export default function App() {
       {showCals && <Calendars {...cals} onClose={closeCals} />}
       {openEvent && <EventSheet event={openEvent} onClose={closeEvent} />}
       {showPalettes && <Palettes api={palettes} onClose={closePalettes} />}
+      {showRemind && <Reminders prefs={remindPrefs} onChange={setRemindPrefs} upcoming={upcomingReminders} onClose={closeRemind} />}
       {showAccount && <Account account={account} onClose={closeAccount} />}
       {showTpl && (
         <WeekTemplate get={store.get} dates={tplDates} weekLabel={tplWeek} onClose={closeTpl}
