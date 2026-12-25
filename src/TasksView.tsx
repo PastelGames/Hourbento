@@ -24,6 +24,9 @@ type Props = {
   onOpenDay: (d: Date) => void;
   /** Rows can be dragged onto the time blocks (side by side). */
   canDrag?: boolean;
+  /** A task tapped on the plan: bring it into view. Cleared with onFocused. */
+  focus?: string | null;
+  onFocused?: () => void;
 };
 
 const SCOPES: { id: Scope; label: string; icon: string }[] = [
@@ -43,7 +46,7 @@ export function DueChip({ due, time }: { due: string; time?: number }) {
 }
 
 /** The tasks view: a sidebar of views and tags, and the list. */
-export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
+export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFocused }: Props) {
   const [scope, setScope] = useState<Scope>("all");
   const [filter, setFilter] = useState<string[]>([]);
   const [showDone, setShowDone] = useState(false);
@@ -129,6 +132,26 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
 
   const toggleTag = (g: string) => { leaveFilter(); stopSearch(); setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g])); };
   const pickScope = (s: Scope) => { setScope(s); setFilter([]); leaveFilter(); stopSearch(); };
+
+  // Show a task tapped on the plan: go to the full list, then scroll to it and flash it.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    pickScope("all");
+    setRailOpen(false);
+    stopSelecting();
+    if (api.tasks[focus]?.done) setShowDone(true);
+    setTarget({ id: focus });
+    onFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+  useEffect(() => {
+    if (!target) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(target.id)}"]`);
+    row?.scrollIntoView({ block: "center" });
+    row?.animate([{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: 0.6 }, {}], 1800);
+  }, [target]);
 
   // Sections: by pinned filter and tag in "All" (a task goes in the first that fits), by day in Today/Upcoming.
   const sections: { key: string; head: ReactNode; tasks: Task[] }[] = [];
@@ -339,7 +362,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag }: Props) {
           <AddTask key={active?.id ?? scope} filter={addTags} defaultDue={addDue} onAdd={api.add} />
         )}
 
-        <div className="task-list">
+        <div className="task-list" ref={listRef}>
           {canDrag && open.length > 0 && <p className="hint drag-hint">Drag a task onto a block, or onto empty time to plan it.</p>}
           {searching && (
             <p className="hint search-summary" aria-live="polite">

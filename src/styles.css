@@ -288,6 +288,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .fab:active { transform: scale(0.94); }
 
+/* shown for a few seconds after a change */
+.undo-pill {
+  position: fixed; z-index: 9; left: 50%; transform: translateX(-50%);
+  bottom: max(32px, calc(env(safe-area-inset-bottom) + 24px));
+  display: flex; padding: 3px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  animation: fade 0.15s ease;
+}
+.undo-pill button {
+  height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; font-size: 14px; font-weight: 700; white-space: nowrap;
+}
+.undo-pill button:hover { background: color-mix(in srgb, var(--on-accent) 15%, transparent); }
+/* side by side, the + button sits near the middle */
+.panes-both .undo-pill { left: max(84px, calc(50% - var(--app-half) + 84px)); transform: none; }
+/* clear of the bar for several selected tasks */
+.app:has(.bulk-bar) .undo-pill { bottom: calc(env(safe-area-inset-bottom) + 120px); }
+
 /* ---------- editor sheet ---------- */
 .scrim {
   position: fixed; inset: 0; background: var(--scrim);
@@ -392,6 +409,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pal-strip { display: flex; width: 100%; height: 18px; border-radius: 5px; overflow: hidden; }
 .pal-strip span { flex: 1; }
 
+.pal-sub { margin: 4px 0 0; font-size: 14px; font-weight: 700; }
 .pal-edit { display: flex; flex-wrap: wrap; gap: 10px; }
 .pal-chip { position: relative; }
 .pal-color {
@@ -559,79 +577,56 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 }
 .btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
 
-/* due tasks on the timeline: all-day row and timed markers */
-.allday-task {
+/* due tasks on the plan, like Google Calendar: solid chips with a round tick.
+   Timed ones start at their time and are half an hour tall. */
+:root { --task: #4285f4; --task-ink: #ffffff; } /* set from the 🎨 sheet, see taskVars */
+.due-mark { position: absolute; z-index: 5; margin-top: 1px; padding-bottom: 1px; }
+.task-chip, .due-group-btn {
   display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
-  padding: 3px 8px 3px 6px; border-radius: var(--block-radius);
-  border: 1px dashed var(--line-strong); background: var(--surface); font-size: 12.5px; font-weight: 600;
+  padding: 3px 8px 3px 6px; border: 0; border-radius: var(--block-radius);
+  background: var(--task); color: var(--task-ink); font-size: 12.5px; font-weight: 600; line-height: 18px;
 }
-.allday-task span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.allday-task .check { width: 15px; height: 15px; border-radius: 4px; }
-.allday-task .check svg { width: 10px; height: 10px; }
-.allday-task.done span { text-decoration: line-through; color: var(--muted); }
-.allday-task.overdue { border-color: color-mix(in srgb, var(--p1) 60%, transparent); color: var(--danger); }
-.week .allday-task { font-size: 11.5px; padding: 2px 6px 2px 4px; }
-
-.due-mark {
-  position: absolute; left: 0; right: 0; height: 0; z-index: 5; pointer-events: none;
-  border-top: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+.task-chip { cursor: pointer; }
+.due-mark .task-chip, .due-mark .due-group, .due-mark .due-group-btn { width: 100%; height: 100%; }
+/* a hairline keeps it apart from the block underneath */
+.due-mark .task-chip, .due-mark .due-group-btn { box-shadow: 0 0 0 1px var(--surface); }
+.task-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-chip .check {
+  position: relative; width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--task-ink); background: transparent;
 }
-.due-mark-pills {
-  position: absolute; right: 4px; top: 0; transform: translateY(-50%);
-  display: flex; gap: 4px; max-width: calc(100% - 8px); justify-content: flex-end;
-}
-.due-pill {
-  pointer-events: auto; display: flex; align-items: center; gap: 5px; min-width: 0;
-  padding: 2px 8px 2px 4px; border-radius: 999px; background: var(--surface);
-  border: 1.5px solid var(--accent); box-shadow: var(--shadow); font-size: 12px; font-weight: 700; cursor: default;
-}
-.due-pill .check { width: 15px; height: 15px; border-radius: 50%; }
-.due-pill .check svg { width: 10px; height: 10px; }
-.due-pill-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.due-pill-time { flex: none; font-weight: 600; color: var(--muted); font-size: 11px; }
-.due-pill.done { opacity: 0.6; }
-.due-pill.done .due-pill-title { text-decoration: line-through; }
-.due-pill.overdue { border-color: var(--p1); }
-.due-pill.overdue .due-pill-time { color: var(--danger); }
-.due-mark:has(.due-pill.overdue) { border-top-color: color-mix(in srgb, var(--p1) 55%, transparent); }
-.week .due-pill { padding: 1px 6px 1px 3px; font-size: 11px; }
-.week .due-pill-time { display: none; }
+.task-chip .check::after { content: ""; position: absolute; inset: -7px; }
+.task-chip .check.on { background: var(--task-ink); }
+.task-chip .check svg { width: 10px; height: 10px; stroke: var(--task); stroke-width: 2.8; }
+.task-chip.done, .due-group.done .due-group-btn { --task-ink: var(--text); background: color-mix(in srgb, var(--task) 40%, var(--surface)); }
+.task-chip.done .check svg, .task-chip.done .check.on[class*=" p"] svg { stroke: var(--surface); }
+.task-chip.done .task-chip-title { text-decoration: line-through; }
+.week .task-chip, .week .due-group-btn { font-size: 11.5px; gap: 4px; padding: 2px 4px; }
+.week .allday-items .task-chip, .week .allday-items .due-group-btn { width: 100%; }
 
 /* several tasks due at once: "3 tasks due" */
 .due-group { position: relative; min-width: 0; max-width: 100%; pointer-events: auto; }
-.due-group-btn {
-  display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; cursor: pointer;
-  border: 1.5px solid var(--accent); background: var(--surface); color: var(--text);
-  font-size: 12px; font-weight: 700; padding: 2px 8px 2px 3px; border-radius: 999px;
-}
-.due-group.timed .due-group-btn { box-shadow: var(--shadow); }
-.due-group.allday .due-group-btn { border-style: dashed; border-color: var(--line-strong); border-radius: var(--block-radius); padding: 3px 8px 3px 4px; }
+.due-group-btn { cursor: pointer; }
 .due-group-count {
   flex: none; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; display: grid; place-items: center;
-  background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 800;
+  background: var(--task-ink); color: var(--task); font-size: 11px; font-weight: 800;
 }
 .due-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.due-group-done { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.due-group-caret { font-size: 10px; color: var(--muted); }
-.due-group.overdue .due-group-btn { border-color: var(--p1); color: var(--danger); }
-.due-group.overdue .due-group-count { background: var(--p1); }
-.due-group.done .due-group-btn { opacity: 0.65; }
-.due-group.done .due-group-count { background: var(--ok); color: var(--surface); }
+.due-pill-time, .due-group-done { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.due-group-caret { font-size: 10px; margin-left: auto; }
 .due-group-list {
   display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px;
   background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .timed-pop .due-group-list { z-index: 30; }
 .due-group.allday .due-group-list { margin-top: 4px; box-shadow: none; }
-.due-group-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.due-group-item { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 8px; font-size: 13px; font-weight: 600; }
 .due-group-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .due-group-item:hover { background: var(--surface-2); }
 .due-group-item .check { width: 16px; height: 16px; border-radius: 4px; }
 .due-group-item .check svg { width: 11px; height: 11px; }
 .due-group-item.done span { text-decoration: line-through; color: var(--muted); }
 .due-mark:has(.due-group.open) { z-index: 9; }
-.week .due-group-btn { font-size: 11px; }
-.week .due-group .due-pill-time, .week .due-group-done { display: none; }
+.week .due-group .due-pill-time, .week .due-group-done, .week .due-mark .due-group-caret, .week .due-mark .block-prio { display: none; }
 
 /* subtasks */
 .sub-chip {
@@ -714,6 +709,10 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 /* on a coloured block, a thicker ring instead */
 .block-checks .check.p1, .block-checks .check.p2, .block-checks .check.p3 { background: transparent; border-width: 2.5px; }
 .block-checks .check.p1 { border-color: var(--c-ink); box-shadow: 0 0 0 1.5px var(--p1); }
+/* on a task chip the tick stays white; the "!" tag carries the priority */
+.task-chip .check[class*=" p"] { border-color: var(--task-ink); background: transparent; }
+.task-chip .check.on[class*=" p"] { background: var(--task-ink); }
+.task-chip .check.on[class*=" p"] svg { stroke: var(--task); }
 
 .prio-pick {
   flex: none; height: 40px; min-width: 40px; padding: 0 10px; border: 0; border-radius: 12px;
@@ -993,7 +992,6 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .paste-preview .row.actions { margin-top: 0; }
 
 /* overdue from an earlier day, on today's timeline */
-.due-pill-from { font-weight: 700; }
 .due-group-from { margin-left: auto; padding-left: 8px; font-size: 11.5px; font-weight: 700; color: var(--danger); white-space: nowrap; }
 
 /* ---------- search ---------- */
@@ -1001,3 +999,23 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .task-search .field { flex: 1; min-width: 0; }
 .search-btn { font-size: 15px; }
 .search-summary { margin: 2px 8px 6px; }
+
+/* ---------- block steps ---------- */
+.steps-count { font-weight: 600; letter-spacing: 0; }
+.step-row { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 6px; }
+.step-title { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); padding: 6px 2px; border-radius: 6px; }
+.step-title:focus { outline: none; background: var(--surface); }
+.step-row.done .step-title { color: var(--muted); text-decoration: line-through; }
+.step-prio, .step-move { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 700;
+  min-width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+.step-prio:hover, .step-move:hover:not(:disabled) { background: var(--surface); }
+.step-move:disabled { opacity: 0.3; cursor: default; }
+.step-prio.p1 { color: var(--p1); }
+.step-prio.p2 { color: var(--p2); }
+.step-prio.p3 { color: var(--p3); }
+/* priority on a coloured block: a white tag with a coloured "!" shows on any colour */
+.block-checks .block-prio, .task-chip .block-prio { flex: none; font-style: normal; font-size: 10.5px; font-weight: 900; line-height: 13px;
+  width: 13px; text-align: center; border-radius: 4px; background: white; }
+.block-prio.p1 { color: var(--p1); }
+.block-prio.p2 { color: var(--p2); }
+.block-prio.p3 { color: var(--p3); }

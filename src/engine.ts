@@ -8,6 +8,15 @@
 // Every call works from the snapshot taken at drag start, so dragging back
 // restores neighbours to where they were.
 
+/** A step of a block's checklist ("routine"): ticked per day, not a task. */
+export type Step = {
+  id: string;
+  title: string;
+  /** 1 high, 2 medium, 3 low (as for tasks). */
+  priority?: 1 | 2 | 3;
+  done?: boolean;
+};
+
 export type Block = {
   id: string;
   title: string;
@@ -18,6 +27,8 @@ export type Block = {
   url?: string;
   /** Tasks attached to this block (see tasks.ts). */
   taskIds?: string[];
+  /** Its own checklist; a repeating block starts each day with them unticked. */
+  steps?: Step[];
   /** An occurrence of a repeating block (see series.ts). */
   series?: string;
   /** That occurrence was moved or edited by hand, so series changes leave it alone. */

@@ -8,7 +8,8 @@
 // haven't touched; ones you moved or edited by hand (`edited`) stay as they are.
 //
 
-import type { Block } from "./engine";
+import type { Block, Step } from "./engine";
+import { freshSteps, sameSteps } from "./steps";
 import type { DayUpdates } from "./store";
 
 export type RepeatRule = {
@@ -31,6 +32,8 @@ export type Series = {
   url?: string;
   start: number;
   end: number;
+  /** The block's checklist, unticked; each day gets a fresh copy. */
+  steps?: Step[];
   /** First day, as a day key. */
   from: string;
   /** Last day, if it stops. */
@@ -196,6 +199,7 @@ export function plan(
         : [...blocks, {
             id: occurrenceId(s.id, k), title: s.title, color: s.color, start: s.start, end: s.end, series: s.id,
             ...(s.notes ? { notes: s.notes } : {}), ...(s.url ? { url: s.url } : {}),
+            ...(s.steps?.length ? { steps: freshSteps(s.steps) } : {}),
           }];
     }
     st.filled[s.id] = end;
@@ -210,7 +214,8 @@ export function plan(
 /** Fields that make an occurrence "changed by hand" when they differ from before. */
 export function changedByHand(prev: Block, next: Block): boolean {
   return prev.start !== next.start || prev.end !== next.end || prev.title !== next.title || prev.color !== next.color
-    || (prev.notes ?? "") !== (next.notes ?? "") || (prev.url ?? "") !== (next.url ?? "");
+    || (prev.notes ?? "") !== (next.notes ?? "") || (prev.url ?? "") !== (next.url ?? "")
+    || !sameSteps(prev.steps, next.steps); // ticking a step isn't an edit
 }
 
 /**

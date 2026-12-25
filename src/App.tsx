@@ -6,10 +6,11 @@ import { Timeline, timedFor, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
-import { PaletteContext, usePalettes } from "./palette";
+import { PaletteContext, taskVars, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
 import { useSeries } from "./useSeries";
 import type { RepeatInfo } from "./Editor";
+import { useUndo } from "./undo";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
 import { usePinnedTags, useTasks } from "./tasks";
@@ -81,6 +82,13 @@ export default function App() {
   const showPlan = panes !== "tasks";
   const showTaskPane = panes !== "plan";
 
+  // a task tapped on the plan opens in the tasks view: beside the plan if there's room
+  const [focusTask, setFocusTask] = useState<string | null>(null);
+  const openTask = (id: string) => {
+    setFocusTask(id);
+    if (!showTaskPane) setPanes(canSplit ? "both" : "tasks");
+  };
+
   const palettes = usePalettes();
   const [showPalettes, setShowPalettes] = useState(false);
   const closePalettes = useCallback(() => setShowPalettes(false), []);
@@ -111,6 +119,13 @@ export default function App() {
     const s = series.state?.list.find((x) => x.id === sid);
     return s ? { kind: "series", rule: s.rule, from: s.from } : { kind: "none" };
   };
+
+  // undo (Ctrl/Cmd+Z or the button): go to the day it changed if that's off screen
+  const undo = useUndo((keys) => {
+    if (!showPlan || !keys.length || keys.some((k) => days.some((d) => d.key === k))) return;
+    const [y, m, d] = keys[0].split("-").map(Number);
+    setDate(new Date(y, m - 1, d));
+  });
 
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
@@ -169,7 +184,7 @@ export default function App() {
           <button className="icon-btn" aria-label={week ? "Next week" : "Next day"} onClick={() => go(1)}>›</button>
           <button className="icon-btn" aria-label="Calendars" title="Calendars" onClick={() => setShowCals(true)}>📅</button>
           </>}
-          <button className="icon-btn" aria-label="Colour palettes" title="Colour palettes" onClick={() => setShowPalettes(true)}>🎨</button>
+          <button className="icon-btn" aria-label="Colours" title="Colours" onClick={() => setShowPalettes(true)}>🎨</button>
           <button className={`icon-btn pomo-btn${pomoPill ? " running " + pomoPill.cls : ""}`} onClick={() => setShowPomo(true)}
             aria-label={pomoPill ? `Pomodoro: ${pomoPill.text}` : "Pomodoro timer"} title="Pomodoro">
             {pomoPill ? <><span aria-hidden>{pomoPill.icon}</span><span className="pomo-pill-time">{pomoPill.text}</span></> : "🍅"}
@@ -217,23 +232,31 @@ export default function App() {
       </header>
 
       <div className="panes">
-      {showPlan && <main className="card">
+      {showPlan && <main className="card" style={taskVars(palettes.taskColor, palettes.active)}>
         <Timeline days={days} mode={mode} week={week}
           onChange={store.setDays}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
-          tasks={tasks.tasks} onToggleTask={tasks.toggle}
+          tasks={tasks.tasks} onToggleTask={tasks.toggle} onOpenTask={openTask}
           onPickDay={(d) => { setDate(d); setView("day"); }} />
       </main>}
       {showTaskPane && (
         <aside className="card tasks-pane" aria-label="Tasks">
           <TasksView api={tasks} pins={pins} filters={savedFilters} canDrag={panes === "both"}
+            focus={focusTask} onFocused={() => setFocusTask(null)}
             onOpenDay={(d) => { setDate(d); setView("day"); if (panes === "tasks") setPanes("plan"); }} />
         </aside>
       )}
       </div>
 
       {showPlan && <button className="fab" aria-label="Add block" onClick={addNow}>+</button>}
+
+      {undo.visible && (
+        <div className="undo-pill" role="group" aria-label="Undo and redo">
+          {undo.canUndo && <button type="button" title="Undo (Ctrl/Cmd+Z)" onClick={undo.undo}>Undo</button>}
+          {undo.canRedo && <button type="button" title="Redo (Shift+Ctrl/Cmd+Z)" onClick={undo.redo}>Redo</button>}
+        </div>
+      )}
 
       {open && openBlock && (
         <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate}

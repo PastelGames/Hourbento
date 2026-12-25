@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ColorPicker } from "./ColorPicker";
 import { inkFor, type Palette, type PaletteApi } from "./palette";
 
 const MAX_COLORS = 12;
@@ -25,7 +26,7 @@ export function Palettes({ api, onClose }: Props) {
             onDone={() => setEditing(null)} />
         ) : (
           <>
-            <h2 className="sheet-title">Colour palettes</h2>
+            <h2 className="sheet-title">Colours</h2>
             <p className="hint">
               Blocks coloured from the palette change when you switch palettes. Blocks with a
               custom colour keep it.
@@ -51,6 +52,8 @@ export function Palettes({ api, onClose }: Props) {
                 );
               })}
             </ul>
+            <h3 className="pal-sub">Tasks on the plan</h3>
+            <ColorPicker value={api.taskColor} onChange={api.setTaskColor} />
             <div className="row actions">
               <button type="button" className="btn ghost" onClick={() => setEditing(api.duplicate(api.active).id)}>
                 New palette

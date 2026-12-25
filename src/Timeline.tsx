@@ -5,7 +5,9 @@ import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
 import { blockTasks, byDue, pastDayLabel, type Task } from "./tasks";
 import { Check, TASK_MIME } from "./TaskRow";
+import { TaskChip } from "./TaskChip";
 import { DueGroup } from "./DueGroup";
+import { toggleStep } from "./steps";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
@@ -13,6 +15,7 @@ export type { DayEvent };
 const HOUR_PX = 64;
 const PX_PER_MIN = HOUR_PX / 60;
 const SNAP = 15;
+const TASK_MIN = 30; // a due task is drawn as half an hour, like Google Calendar
 const LONG_PRESS_MS = 280;
 const TAP_SLOP = 8;
 const EDGE = 48; // auto-scroll zone, px
@@ -47,6 +50,8 @@ type Props = {
   onPickDay?: (d: Date) => void;
   tasks?: Record<string, Task>;
   onToggleTask?: (id: string) => void;
+  /** A task on the plan was tapped. */
+  onOpenTask?: (id: string) => void;
 };
 
 type Span = { id: string; start: number; end: number };
@@ -55,12 +60,13 @@ type Timed = Span & { ev: DayEvent };
 /** Side-by-side lanes for anything that overlaps (free-mode blocks, calendar events). */
 function lanes(items: Span[]) {
   const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
-  const out = new Map<string, { lane: number; of: number }>();
+  // from/to: the whole cluster of overlapping items this one is in
+  const out = new Map<string, { lane: number; of: number; from: number; to: number }>();
   let cluster: Span[] = [];
   let laneEnds: number[] = [];
   let clusterEnd = -1;
   const flush = () => {
-    for (const b of cluster) out.get(b.id)!.of = laneEnds.length;
+    for (const b of cluster) Object.assign(out.get(b.id)!, { of: laneEnds.length, from: cluster[0].start, to: clusterEnd });
     cluster = [];
     laneEnds = [];
   };
@@ -69,7 +75,7 @@ function lanes(items: Span[]) {
     let lane = laneEnds.findIndex((e) => e <= b.start);
     if (lane === -1) lane = laneEnds.push(0) - 1;
     laneEnds[lane] = b.end;
-    out.set(b.id, { lane, of: 1 });
+    out.set(b.id, { lane, of: 1, from: b.start, to: b.end });
     cluster.push(b);
     clusterEnd = Math.max(clusterEnd, b.end);
   }
@@ -89,7 +95,7 @@ export function timedFor(day: Day): Timed[] {
     });
 }
 
-export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask }: Props) {
+export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask, onOpenTask }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
@@ -382,13 +388,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                     {/* overdue ones and that day's ones; two or more collapse into "N tasks due" */}
                     {[due[i].untimed.filter((t) => t.due! < day.key), due[i].untimed.filter((t) => t.due === day.key)].map((group, g) =>
                       group.length > 1 ? (
-                        <DueGroup key={g ? "day" : "late"} tasks={group} overdue={!g} onToggle={onToggleTask} />
+                        <DueGroup key={g ? "day" : "late"} tasks={group} overdue={!g} onToggle={onToggleTask} onOpenTask={onOpenTask} />
                       ) : group.map((t) => (
-                        <div key={t.id} title={t.title}
-                          className={`allday-task${t.done ? " done" : ""}${!t.done && t.due! < todayKey ? " overdue" : ""}`}>
-                          <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
-                          <span>{t.title}</span>
-                        </div>
+                        <TaskChip key={t.id} task={t} from={!t.done && t.due! < todayKey ? pastDayLabel(t.due!) : ""}
+                          onToggle={() => onToggleTask?.(t.id)} onOpen={() => onOpenTask?.(t.id)} />
                       )))}
                   </div>
                 </div>
@@ -409,6 +412,11 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           const shown = shownFor(i);
           const layout = lanes([...shown, ...timed[i]]);
           const isToday = day.key === todayKey;
+          const marks = [...due[i].timed].map(([time, ts]) => {
+            const start = Math.min(time, 24 * 60 - TASK_MIN);
+            return { id: `due-${time}`, start, end: start + TASK_MIN, time, ts };
+          });
+          const markLanes = lanes(marks);
           return (
             <div key={day.key} className={`col${isToday ? " is-today" : ""}`} style={{ height: 24 * HOUR_PX }}
               ref={(el) => { colRefs.current[i] = el; }}
@@ -444,28 +452,33 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   onChange({ [day.key]: insertBlock(day.blocks, nb, mode, DEFAULT_BOUNDS, walls(i)) });
                 }
               }}>
-              {[...due[i].timed].map(([time, ts]) => (
-                <div key={`due-${time}`} className="due-mark" style={{ top: time * PX_PER_MIN }}>
-                  <div className="due-mark-pills">
+              {marks.map(({ id, start, time, ts }) => {
+                const l = markLanes.get(id)!;
+                // over a block or event it takes the right side, so their titles stay readable
+                const under = [...shown, ...timed[i]].filter((b) => b.start < l.to && b.end > l.from);
+                const nearTop = (b: Span) => b.start + TASK_MIN > l.from;
+                // week columns are narrow: only leave that much room where there's a title to show
+                const left = !under.length ? 0 : !week ? 45 : under.some(nearTop) ? 30 : 12;
+                const linkBelow = shown.some((b) => b.url && b.start < l.to && b.end > l.from && nearTop(b));
+                const w = (100 - left) / l.of;
+                const gap = linkBelow ? 34 : 4; // keep a block's link button reachable
+                return (
+                  <div key={id} className="due-mark"
+                    style={{
+                      top: start * PX_PER_MIN,
+                      height: TASK_MIN * PX_PER_MIN,
+                      left: `calc(${left + l.lane * w}% - ${(gap * l.lane) / l.of}px)`,
+                      width: `calc(${w}% - ${gap / l.of}px)`,
+                    }}>
                     {ts.length > 1 ? (
-                      <DueGroup tasks={ts} time={time} onToggle={onToggleTask}
-                        late={(isToday && time < nowMin) || ts.some((t) => !t.done && t.due! < day.key)} />
-                    ) : ts.map((t) => {
-                      // from an earlier day: say which
-                      const from = t.due! < day.key ? pastDayLabel(t.due!) : "";
-                      return (
-                        <div key={t.id} title={`${t.title} · due ${from ? `${from} ` : ""}${fmtTime(time)}`}
-                          className={`due-pill${t.done ? " done" : ""}${!t.done && (from || (isToday && time < nowMin)) ? " overdue" : ""}`}
-                          onPointerDown={(e) => e.stopPropagation()}>
-                          <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggleTask?.(t.id)} />
-                          <span className="due-pill-title">{t.title}</span>
-                          <span className="due-pill-time">{from && <span className="due-pill-from">{from} </span>}{fmtTime(time)}</span>
-                        </div>
-                      );
-                    })}
+                      <DueGroup tasks={ts} time={time} onToggle={onToggleTask} onOpenTask={onOpenTask} />
+                    ) : (
+                      <TaskChip task={ts[0]} time={time} from={ts[0].due! < day.key ? pastDayLabel(ts[0].due!) : ""}
+                        onToggle={() => onToggleTask?.(ts[0].id)} onOpen={() => onOpenTask?.(ts[0].id)} />
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {dropAt?.day === i && dropAt.start !== undefined && (
                 <div className="drop-ghost" style={{ top: dropAt.start * PX_PER_MIN, height: 60 * PX_PER_MIN }}>
                   + New block at {fmtTime(dropAt.start)}
@@ -504,11 +517,17 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const l = layout.get(b.id) ?? { lane: 0, of: 1 };
                 const h = (b.end - b.start) * PX_PER_MIN;
                 const active = b.id === activeId;
-                const bt = blockTasks(b, tasks);
-                const doneCount = bt.filter((t) => t.done).length;
+                // its own steps first, then the tasks put on it
+                const checks = [
+                  ...(b.steps ?? []).map((st) => ({ id: st.id, title: st.title, done: !!st.done, priority: st.priority,
+                    toggle: () => onChange({ [day.key]: day.blocks.map((x) => (x.id === b.id ? toggleStep(x, st.id) : x)) }) })),
+                  ...blockTasks(b, tasks).map((t) => ({ id: t.id, title: t.title, done: t.done, priority: t.priority,
+                    toggle: () => onToggleTask?.(t.id) })),
+                ];
+                const doneCount = checks.filter((t) => t.done).length;
                 // rows that fit under the title and time (about 19px each)
                 const room = Math.max(0, Math.floor((h - (week ? 40 : 44)) / 19));
-                const visible = bt.length > room ? bt.slice(0, Math.max(0, room - 1)) : bt;
+                const visible = checks.length > room ? checks.slice(0, Math.max(0, room - 1)) : checks;
                 return (
                   <div key={b.id} data-id={b.id}
                     className={`block${active ? " active" : ""}${h < 34 ? " tiny" : ""}${dropAt?.blockId === b.id ? " drop-target" : ""}`}
@@ -525,20 +544,21 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                       <span className="block-title">{b.series && <span className="block-repeat" aria-label="Repeats" title="Repeats">🔁 </span>}{b.title || "Untitled"}</span>
                       <span className="block-time">
                         {fmtTime(b.start)} – {fmtTime(b.end)}
-                        {bt.length > 0 && <span className="block-count"> · {doneCount}/{bt.length}</span>}
+                        {checks.length > 0 && <span className="block-count"> · {doneCount === checks.length ? "✓ " : ""}{doneCount}/{checks.length}</span>}
                       </span>
                       {visible.length > 0 && (
                         <ul className="block-checks">
                           {visible.map((t) => (
                             <li key={t.id} className={t.done ? "done" : ""}>
-                              <Check done={t.done} label={t.title} priority={t.priority} onToggle={() => onToggleTask?.(t.id)} />
+                              <Check done={t.done} label={t.title} priority={t.priority} onToggle={t.toggle} />
                               <span>{t.title}</span>
+                              {t.priority && !t.done && <i className={`block-prio p${t.priority}`} aria-hidden>!</i>}
                             </li>
                           ))}
-                          {visible.length < bt.length && <li className="more">+{bt.length - visible.length} more</li>}
+                          {visible.length < checks.length && <li className="more">+{checks.length - visible.length} more</li>}
                         </ul>
                       )}
-                      {b.notes && bt.length === 0 && h >= 70 && <span className="block-notes">{b.notes}</span>}
+                      {b.notes && checks.length === 0 && h >= 70 && <span className="block-notes">{b.notes}</span>}
                     </div>
                     {b.url && (
                       <button className="block-link" aria-label="Open link" title={b.url}

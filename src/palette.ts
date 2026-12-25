@@ -62,10 +62,19 @@ export function colorVars(c: string, palette: Palette): CSSProperties {
   return { "--c-solid": hex, "--c-ink": inkFor(hex) } as CSSProperties;
 }
 
+/** The same for the task chips on the plan. */
+export function taskVars(c: string, palette: Palette): CSSProperties {
+  const hex = resolveHex(c, palette);
+  return { "--task": hex, "--task-ink": inkFor(hex) } as CSSProperties;
+}
+
 // ---------- state ----------
 
 const KEY = "palettes";
-type Saved = { active: string; custom: Palette[] };
+/** `task`: the one colour all tasks on the plan share, a slot or a custom hex like a block's. */
+type Saved = { active: string; custom: Palette[]; task?: string };
+
+const DEFAULT_TASK = "4"; // the blue in Classic
 
 function load(): Saved {
   const s = db.read<Saved | null>(KEY, null);
@@ -85,16 +94,18 @@ export function usePalettes() {
   return {
     all,
     active,
+    taskColor: saved.task ?? DEFAULT_TASK,
+    setTaskColor: (c: string) => write({ ...saved, task: c }),
     setActive: (id: string) => write({ ...saved, active: id }),
     /** Copy a palette into a new editable one and make it active. */
     duplicate: (p: Palette) => {
       const copy: Palette = { id: Math.random().toString(36).slice(2, 10), name: `${p.name} copy`, colors: [...p.colors] };
-      write({ active: copy.id, custom: [...saved.custom, copy] });
+      write({ ...saved, active: copy.id, custom: [...saved.custom, copy] });
       return copy;
     },
     update: (p: Palette) => write({ ...saved, custom: saved.custom.map((x) => (x.id === p.id ? p : x)) }),
     remove: (id: string) =>
-      write({ active: saved.active === id ? "classic" : saved.active, custom: saved.custom.filter((x) => x.id !== id) }),
+      write({ ...saved, active: saved.active === id ? "classic" : saved.active, custom: saved.custom.filter((x) => x.id !== id) }),
   };
 }
 

@@ -7,16 +7,16 @@ import { Check } from "./TaskRow";
 type Props = {
   tasks: Task[];
   onToggle?: (id: string) => void;
+  /** Show a task in the tasks view. */
+  onOpenTask?: (id: string) => void;
   /** Timed: a pill on the timeline that opens a popover. Untimed: a chip in the all-day row that opens in place. */
   time?: number;
   /** Tasks from earlier days ("2 overdue"). */
   overdue?: boolean;
-  /** Its time has passed today: shown in red, but still "tasks due". */
-  late?: boolean;
 };
 
 /** Several tasks due at the same time (or on the same day), collapsed into "3 tasks due". */
-export function DueGroup({ tasks, onToggle, time, overdue, late }: Props) {
+export function DueGroup({ tasks, onToggle, onOpenTask, time, overdue }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -58,14 +58,15 @@ export function DueGroup({ tasks, onToggle, time, overdue, late }: Props) {
     return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [open, time]);
 
+  const openTask = (id: string) => { setOpen(false); onOpenTask?.(id); };
   const listEl = (
     <div ref={list} className="due-group-list" role="group" aria-label={label}
       style={timed && pos ? { position: "fixed", left: pos.left, top: pos.top, width: 240 } : undefined}
       onPointerDown={(e) => e.stopPropagation()}>
       {tasks.map((t) => (
-        <div key={t.id} className={`due-group-item${t.done ? " done" : ""}`}>
+        <div key={t.id} className={`due-group-item${t.done ? " done" : ""}`} onClick={() => openTask(t.id)}>
           <Check done={t.done} priority={t.priority} label={t.title} onToggle={() => onToggle?.(t.id)} />
-          <span>{t.title}</span>
+          <span role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openTask(t.id)}>{t.title}</span>
           {timed && !t.done && t.due && t.due < today && <small className="due-group-from">{pastDayLabel(t.due)}</small>}
         </div>
       ))}
@@ -73,14 +74,14 @@ export function DueGroup({ tasks, onToggle, time, overdue, late }: Props) {
   );
 
   return (
-    <div ref={root} className={`due-group ${timed ? "timed" : "allday"}${open ? " open" : ""}${(overdue || late) && !(tasks.every((t) => t.done)) ? " overdue" : ""}${allDone ? " done" : ""}`}
+    <div ref={root} className={`due-group ${timed ? "timed" : "allday"}${open ? " open" : ""}${allDone ? " done" : ""}`}
       onPointerDown={(e) => e.stopPropagation()}>
       <button ref={btn} type="button" className="due-group-btn" aria-expanded={open}
         aria-label={`${label}${timed ? ` at ${fmtTime(time)}` : ""}${done && !allDone ? `, ${done} done` : ""}`}
         title={tasks.map((t) => `${t.done ? "✓ " : ""}${t.title}`).join("\n")} onClick={() => setOpen(!open)}>
         <span className="due-group-count" aria-hidden>{allDone ? "✓" : left}</span>
         <span className="due-group-label">{label}</span>
-        {timed && <span className="due-pill-time">{fmtTime(time)}</span>}
+        {timed && <span className="due-pill-time">{fmtTime(time).replace(":00", "")}</span>}
         {done > 0 && !allDone && <span className="due-group-done">· {done} done</span>}
         <span className="due-group-caret" aria-hidden>{open ? "▴" : "▾"}</span>
       </button>
