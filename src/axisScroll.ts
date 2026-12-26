@@ -144,7 +144,7 @@ export function useAxisScroll(ref: RefObject<HTMLElement | null>, enabled: boole
     let lock: WheelLock | null = null;
     let idle = 0;
     const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey) return; // pinch zoom
+      if (e.ctrlKey) return stop(); // pinch zoom, see hourZoom.ts
       e.preventDefault();
       if (busy()) return;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;

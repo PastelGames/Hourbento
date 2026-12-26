@@ -22,6 +22,9 @@ npm run build   # static build in dist/
   arrows move a week at a time; tap a day's header to open it. On phones the week
   scrolls sideways. A swipe or wheel moves the week either sideways or up and down,
   never both at once; sideways settles on a day.
+- **Zoom**: pinch the plan (or pinch on a trackpad, or Ctrl + mouse wheel) to make the
+  hours taller or shorter. Remembered per device. Very short blocks on a phone have no
+  resize edges; zoom in to resize them.
 - **Move between days** (week view): drag a block into another day's column. Blocks
   that start after where you drop it get pushed down, ones that start before get
   pushed up (same Push/Shrink/Free rules, calendar events are still walls).

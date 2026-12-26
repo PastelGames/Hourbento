@@ -126,7 +126,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   user-select: none; -webkit-user-select: none;
 }
 .week .tgrid { --colmin: 118px; }
-.scroll.week { touch-action: pinch-zoom; } /* swipes are handled in axisScroll.ts, one direction at a time */
+.scroll { touch-action: pan-x pan-y; } /* pinching zooms the hours, see hourZoom.ts */
+.scroll.week { touch-action: none; } /* swipes are handled in axisScroll.ts, one direction at a time */
 
 .corner, .col-head {
   position: sticky; top: 0; z-index: 6; background: var(--surface);
@@ -163,8 +164,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background-image:
     linear-gradient(var(--line) 1px, transparent 1px),
     linear-gradient(color-mix(in srgb, var(--line) 50%, transparent) 1px, transparent 1px);
-  background-size: 100% 64px, 100% 64px;
-  background-position: 0 0, 0 32px;
+  background-size: 100% var(--hour), 100% var(--hour);
+  background-position: 0 0, 0 calc(var(--hour) / 2);
 }
 .week .col { border-left: 1px solid var(--line); }
 .week .col.is-today { background-color: color-mix(in srgb, var(--accent-soft) 22%, transparent); }
@@ -227,6 +228,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .handle.top { top: -6px; }
   .handle.bottom { bottom: -6px; }
 }
+
+/* too short for both handles and a tap: zoom in to resize */
+@media (hover: none) { .block.mini .handle { display: none; } }
+@media (hover: hover) { .block.mini .handle { height: 5px; } }
+.scroll .block.mini .block-title, .scroll .block.mini .block-time { font-size: 10px; line-height: 1; }
+.scroll.zooming .block { transition: none; }
+.scroll.compact .due-mark .task-chip, .scroll.compact .due-mark .due-group-btn { padding-block: 0; font-size: 11px; line-height: 1.2; }
+.scroll.compact .due-mark .task-chip .check { width: 12px; height: 12px; }
 
 .block-notes {
   font-size: 12px; opacity: 0.85; margin-top: 3px; line-height: 1.35;
