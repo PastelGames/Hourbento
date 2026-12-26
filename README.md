@@ -20,7 +20,8 @@ npm run build   # static build in dist/
 - **Resize**: drag the top or bottom edge.
 - **Day / Week**: toggle in the top bar. The week starts on your locale's first day;
   arrows move a week at a time; tap a day's header to open it. On phones the week
-  scrolls sideways.
+  scrolls sideways. A swipe or wheel moves the week either sideways or up and down,
+  never both at once; sideways settles on a day.
 - **Move between days** (week view): drag a block into another day's column. Blocks
   that start after where you drop it get pushed down, ones that start before get
   pushed up (same Push/Shrink/Free rules, calendar events are still walls).
@@ -106,7 +107,12 @@ Where they come from:
   are organised. The sidebar has **All tasks**, **Today** (due today or overdue)
   and **Upcoming** (everything with a due date, by day), then your tags. Tap tags
   to filter; a new task gets the tags you're filtering by.
-- **Pin** a tag (📌, or *Pin tags* on a phone) to put it at the top of the sidebar
+- **Subtags**: write `#work/email` to put a tag inside another (as deep as you like).
+  They're listed under it; `#work` on its own, in the
+  sidebar or in a filter, also finds everything in its subtags.
+- **Tag colours**: 🎨 next to a tag (under *Edit tags* on a phone) picks its colour.
+  Subtags follow their parent unless you give them their own. Colours sync.
+- **Pin** a tag (📌, or *Edit tags* on a phone) to put it at the top of the sidebar
   and give it its own section in All tasks. ↑ ↓ reorder pinned tags. Pins sync.
 - **Due dates**: the 📅 button next to the new-task field, or tap a task to change
   its text, tags, due date and priority.

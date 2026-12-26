@@ -3,7 +3,7 @@
 // organise them. A block lists the tasks attached to it in `block.taskIds`;
 // a task can live in no block, one, or several (carried over to another day).
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
 import { addDays, dateKey, fmtTime, newId } from "./store";
@@ -50,7 +50,32 @@ export type Repeat = { every: number; unit: RepeatUnit; from?: "due" | "done" };
 export const taskKey = (id: string) => `task-${id}`;
 const isTaskKey = (k: string) => k.startsWith("task-");
 
-const TAG = /(^|\s)#([\p{L}\p{N}_-]+)/gu;
+const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_/-]*)/gu;
+
+// ---------- subtags: "work/email" is a tag inside "work" ----------
+
+/** "Work//Email/" -> "work/email". */
+export const cleanTag = (tag: string) => tag.toLowerCase().split("/").map((x) => x.trim()).filter(Boolean).join("/");
+/** Is `tag` this tag, or one inside it? */
+export const inTag = (tag: string, parent: string) => tag === parent || tag.startsWith(parent + "/");
+/** Tagged with it, or with one of its subtags. */
+export const hasTag = (t: Pick<Task, "tags">, tag: string) => t.tags.some((g) => inTag(g, tag));
+/** "work/email" -> "work"; undefined for a top-level tag. */
+export const parentTag = (tag: string) => (tag.includes("/") ? tag.slice(0, tag.lastIndexOf("/")) : undefined);
+
+/** Tags in the order given, with subtags right after the tag they're in. */
+export function tagTree(tags: string[]): { tag: string; depth: number }[] {
+  const out: { tag: string; depth: number }[] = [];
+  const add = (tag: string, depth: number) => {
+    out.push({ tag, depth });
+    for (const g of tags) if (parentTag(g) === tag) add(g, depth + 1);
+  };
+  for (const g of tags) {
+    const p = parentTag(g);
+    if (!p || !tags.includes(p)) add(g, 0);
+  }
+  return out;
+}
 
 const PRIO = /(^|\s)!([123])(?=\s|$)/g;
 
@@ -58,7 +83,7 @@ const PRIO = /(^|\s)!([123])(?=\s|$)/g;
 export function parseTask(text: string): { title: string; tags: string[]; priority?: Priority } {
   const tags: string[] = [];
   for (const m of text.matchAll(TAG)) {
-    const t = m[2].toLowerCase();
+    const t = cleanTag(m[2]);
     if (!tags.includes(t)) tags.push(t);
   }
   let priority: Priority | undefined;
@@ -119,7 +144,9 @@ export function useTasks() {
     (text: string, extraTags: string[] = [], due?: string, prio?: Priority, created = Date.now()): Task | null => {
       const { title, tags, priority } = parseTask(text);
       if (!title) return null;
-      const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created };
+      const t: Task = { id: newId(), title, done: false, created,
+        // "#work/email" added while looking at #work doesn't need #work as well
+        tags: [...new Set([...tags, ...extraTags.filter((g) => !hasTag({ tags }, g))])] };
       if (due) t.due = due;
       if (priority ?? prio) t.priority = priority ?? prio;
       put(t);
@@ -217,10 +244,14 @@ export function useTasks() {
 
 export type TaskApi = ReturnType<typeof useTasks>;
 
-/** Every tag in use, most used first. */
+/** Every tag in use and the tags they're in, most used first. */
 export function allTags(tasks: Record<string, Task>): string[] {
   const n = new Map<string, number>();
-  for (const t of Object.values(tasks)) for (const g of t.tags) n.set(g, (n.get(g) ?? 0) + 1);
+  for (const t of Object.values(tasks)) {
+    const all = new Set<string>();
+    for (const tag of t.tags) for (let g: string | undefined = tag; g; g = parentTag(g)) all.add(g);
+    for (const g of all) n.set(g, (n.get(g) ?? 0) + 1);
+  }
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([g]) => g);
 }
 
@@ -311,46 +342,52 @@ export function byDue(a: Task, b: Task) {
 
 export const PRIORITY_LABEL: Record<Priority, string> = { 1: "High", 2: "Medium", 3: "Low" };
 
-// ---------- pinned tags ----------
+// ---------- pinned tags and tag colours ----------
 
-type TagPrefs = { pinned: string[] };
+/** `colors`: picked by hand, a palette slot or a custom hex like a block's. */
+type TagPrefs = { pinned: string[]; colors?: Record<string, string> };
+const readPrefs = () => db.read<TagPrefs>("tags", { pinned: [] });
 
-/** Pinned tags, in the order they were pinned. Synced ("tags" key). */
-export function usePinnedTags() {
-  const [pinned, setPinned] = useState<string[]>(() => db.read<TagPrefs>("tags", { pinned: [] }).pinned);
-  useEffect(
-    () =>
-      db.subscribe((keys) => {
-        if (keys.includes("tags")) setPinned(db.read<TagPrefs>("tags", { pinned: [] }).pinned);
-      }),
-    [],
-  );
-  const save = useCallback((next: string[]) => {
-    setPinned(next);
-    db.write("tags", { pinned: next });
-  }, []);
-  const toggle = useCallback(
-    (tag: string) => {
-      const cur = db.read<TagPrefs>("tags", { pinned: [] }).pinned;
-      save(cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag]);
-    },
-    [save],
-  );
-  const move = useCallback(
-    (tag: string, by: -1 | 1) => {
-      const cur = [...db.read<TagPrefs>("tags", { pinned: [] }).pinned];
-      const i = cur.indexOf(tag);
-      const j = i + by;
-      if (i < 0 || j < 0 || j >= cur.length) return;
-      [cur[i], cur[j]] = [cur[j], cur[i]];
-      save(cur);
-    },
-    [save],
-  );
-  return { pinned, toggle, move };
+/** A tag's colour: its own if picked, else its parent's, else one from its name (always the same). */
+export function tagColor(tag: string, colors: Record<string, string>, slots: number): string {
+  for (let g: string | undefined = tag; g; g = parentTag(g)) if (Object.hasOwn(colors, g)) return colors[g];
+  let h = 0;
+  for (const c of tag.split("/")[0]) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return String(h % slots);
 }
 
-export type PinApi = ReturnType<typeof usePinnedTags>;
+/** Pinned tags, in the order they were pinned, and tag colours. Synced ("tags" key). */
+export function useTagPrefs() {
+  const [prefs, setPrefs] = useState<TagPrefs>(readPrefs);
+  useEffect(() => db.subscribe((keys) => { if (keys.includes("tags")) setPrefs(readPrefs()); }), []);
+  const save = useCallback((change: Partial<TagPrefs>) => {
+    const next = { ...readPrefs(), ...change };
+    setPrefs(next);
+    db.write("tags", next);
+  }, []);
+  const toggle = useCallback((tag: string) => {
+    const cur = readPrefs().pinned;
+    save({ pinned: cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag] });
+  }, [save]);
+  const move = useCallback((tag: string, by: -1 | 1) => {
+    const cur = [...readPrefs().pinned];
+    const i = cur.indexOf(tag);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= cur.length) return;
+    [cur[i], cur[j]] = [cur[j], cur[i]];
+    save({ pinned: cur });
+  }, [save]);
+  /** Pick a tag's colour; undefined goes back to automatic. */
+  const setColor = useCallback((tag: string, color?: string) => {
+    const { [tag]: _, ...colors } = readPrefs().colors ?? {};
+    save({ colors: color ? { ...colors, [tag]: color } : colors });
+  }, [save]);
+  return { pinned: prefs.pinned, colors: prefs.colors ?? NO_COLORS, toggle, move, setColor };
+}
+const NO_COLORS: Record<string, string> = {};
+export const TagColorContext = createContext<Record<string, string>>(NO_COLORS);
+
+export type TagPrefsApi = ReturnType<typeof useTagPrefs>;
 // ---------- repeating ----------
 
 const fromKey = (k: string) => {

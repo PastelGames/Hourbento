@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, dueLabel, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, taskText, type Task } from "./tasks";
+import { allTags, byDue, dueLabel, hasTag, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -23,6 +23,32 @@ describe("tasks", () => {
   it("round-trips through the edit text", () => {
     const t = parseTask(taskText({ title: "Buy oat milk", tags: ["home", "errands"] }));
     expect(t).toEqual({ title: "Buy oat milk", tags: ["home", "errands"] });
+  });
+
+  it("reads subtags", () => {
+    expect(parseTask("Email Sam #Work/Email today")).toEqual({ title: "Email Sam today", tags: ["work/email"] });
+    expect(parseTask("Call #work/ #a//b")).toEqual({ title: "Call", tags: ["work", "a/b"] });
+    expect(hasTag({ tags: ["work/email"] }, "work")).toBe(true);
+    expect(hasTag({ tags: ["work"] }, "work/email")).toBe(false);
+    expect(hasTag({ tags: ["workshop"] }, "work")).toBe(false);
+  });
+
+  it("colours subtags like their parent unless they have their own", () => {
+    const own = { work: "2", "work/email": "#112233" };
+    expect(tagColor("work/calls/today", own, 6)).toBe("2");
+    expect(tagColor("work/email", own, 6)).toBe("#112233");
+    expect(tagColor("home/garden", own, 6)).toBe(tagColor("home", {}, 6));
+    expect(tagColor("constructor", {}, 6)).toMatch(/^[0-5]$/);
+  });
+
+  it("lists a subtag's parents, counting each task once, and nests them", () => {
+    const mk = (id: string, tags: string[]): Task => ({ id, title: id, tags, done: false, created: 0 });
+    const tags = allTags({ a: mk("a", ["home"]), b: mk("b", ["work/email", "work/calls"]), c: mk("c", ["home"]) });
+    expect(tags).toEqual(["home", "work", "work/calls", "work/email"]);
+    expect(tagTree(["work/email", "home", "work"])).toEqual([
+      { tag: "home", depth: 0 }, { tag: "work", depth: 0 }, { tag: "work/email", depth: 1 },
+    ]);
+    expect(tagTree(["work/email"])).toEqual([{ tag: "work/email", depth: 0 }]);
   });
 
   it("lists the most used tags first", () => {

@@ -4,6 +4,7 @@ import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
 import { blockTasks, byDue, pastDayLabel, type Task } from "./tasks";
+import { useAxisScroll } from "./axisScroll";
 import { Check, TASK_MIME } from "./TaskRow";
 import { TaskChip } from "./TaskChip";
 import { DueGroup } from "./DueGroup";
@@ -133,6 +134,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasToday, week]);
 
+  useAxisScroll(scrollRef, week, () => !!drag.current?.armed);
+
   // Every column shares one vertical scale, so the first one gives the offset.
   const contentY = (clientY: number) => clientY - colRefs.current[0]!.getBoundingClientRect().top;
 
@@ -228,6 +231,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           if (d.lastClientX < r.left + EDGE + 56) vx = -Math.ceil((r.left + EDGE + 56 - d.lastClientX) / 6);
           else if (d.lastClientX > r.right - EDGE) vx = Math.ceil((d.lastClientX - (r.right - EDGE)) / 6);
         }
+        // one direction at a time here too: the edge it's furthest into
+        if (Math.abs(vx) > Math.abs(vy)) vy = 0;
+        else vx = 0;
         const before = [el.scrollTop, el.scrollLeft];
         if (vy) el.scrollTop += vy;
         if (vx) el.scrollLeft += vx;

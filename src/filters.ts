@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import { addDays, dateKey, newId } from "./store";
-import { byDue, PRIORITY_LABEL, UNIT_WORD, type Priority, type RepeatUnit, type Task } from "./tasks";
+import { byDue, cleanTag, hasTag, PRIORITY_LABEL, UNIT_WORD, type Priority, type RepeatUnit, type Task } from "./tasks";
 
 export type Field =
   | "tag" | "due" | "time" | "priority" | "status" | "text" | "repeat"
@@ -138,7 +138,7 @@ export function test(t: Task, r: Rule, c: MatchContext): boolean {
       if (r.op === "none") return t.tags.length === 0;
       if (r.op === "any") return t.tags.length > 0;
       if (!v) return true;
-      return r.op === "not" ? !t.tags.includes(v) : t.tags.includes(v);
+      return hasTag(t, cleanTag(v)) === (r.op !== "not"); // subtags count too
     case "due": {
       const d = t.due;
       switch (r.op) {
