@@ -382,7 +382,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
           {sections.map((s) => (
             <div key={s.key} className="task-section">
               {s.head && <div className={`section-head${s.key === "overdue" ? " overdue" : ""}`}>{s.head}<span>{s.tasks.length}</span></div>}
-              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} draggable={canDrag} showDue={!!active || scope === "all" || s.key === "overdue"} />)}
+              {s.tasks.map((t) => <Row key={t.id} task={t} api={api} sel={sel} reveal={target?.id === t.id ? target : undefined} where={where(t)} draggable={canDrag} showDue={!!active || scope === "all" || s.key === "overdue"} />)}
             </div>
           ))}
           {done.length > 0 && (
@@ -390,7 +390,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
               <button type="button" className="done-toggle" aria-expanded={doneOpen} onClick={() => setShowDone(!doneOpen)}>
                 {doneOpen ? "▾" : "▸"} Done ({done.length})
               </button>
-              {doneOpen && done.map((t) => <Row key={t.id} task={t} api={api} sel={sel} where={where(t)} />)}
+              {doneOpen && done.map((t) => <Row key={t.id} task={t} api={api} sel={sel} reveal={target?.id === t.id ? target : undefined} where={where(t)} />)}
             </>
           )}
         </div>
@@ -630,12 +630,15 @@ type Draft = {
 
 export type SelectApi = { active: boolean; has: (id: string) => boolean; toggle: (id: string) => void };
 
-function Row({ task, api, where, showDue = true, draggable, sel }: {
+function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
   task: Task; api: TaskApi; where: ReactNode; showDue?: boolean; draggable?: boolean; sel?: SelectApi;
+  /** Set (to a new object each time) when the task was opened from the plan: show its subtasks. */
+  reveal?: object;
 }) {
   const [edit, setEdit] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false); // subtasks shown under the row
   const [quick, setQuick] = useState("");
+  useEffect(() => { if (reveal && task.subtasks?.length) setOpen(true); }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const form = useRef<HTMLFormElement>(null);
 
   const startEdit = () => setEdit({

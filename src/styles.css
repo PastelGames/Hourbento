@@ -462,6 +462,7 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .task-title { font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; cursor: default; }
 .task-title[role="button"] { cursor: text; }
+.block-tasks .task-title[role="button"] { cursor: pointer; }
 .task-row.done .task-title { text-decoration: line-through; color: var(--muted); }
 .task-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .task-sub { display: contents; }
@@ -776,6 +777,8 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .block-checks { list-style: none; margin: 3px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .block-checks li { display: flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 18px; min-width: 0; }
 .block-checks li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-checks .block-task { pointer-events: auto; cursor: pointer; }
+.block-checks .block-task:hover { text-decoration: underline; }
 .block-checks li.done span { text-decoration: line-through; opacity: 0.7; }
 .block-checks li.more { font-size: 11.5px; opacity: 0.8; padding-left: 20px; }
 .block-checks .check {
@@ -1000,19 +1003,6 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .search-btn { font-size: 15px; }
 .search-summary { margin: 2px 8px 6px; }
 
-/* ---------- block steps ---------- */
-.steps-count { font-weight: 600; letter-spacing: 0; }
-.step-row { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 6px; }
-.step-title { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); padding: 6px 2px; border-radius: 6px; }
-.step-title:focus { outline: none; background: var(--surface); }
-.step-row.done .step-title { color: var(--muted); text-decoration: line-through; }
-.step-prio, .step-move { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 700;
-  min-width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
-.step-prio:hover, .step-move:hover:not(:disabled) { background: var(--surface); }
-.step-move:disabled { opacity: 0.3; cursor: default; }
-.step-prio.p1 { color: var(--p1); }
-.step-prio.p2 { color: var(--p2); }
-.step-prio.p3 { color: var(--p3); }
 /* priority on a coloured block: a white tag with a coloured "!" shows on any colour */
 .block-checks .block-prio, .task-chip .block-prio { flex: none; font-style: normal; font-size: 10.5px; font-weight: 900; line-height: 13px;
   width: 13px; text-align: center; border-radius: 4px; background: white; }

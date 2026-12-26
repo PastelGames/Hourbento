@@ -100,22 +100,3 @@ describe("filling days", () => {
     expect(relinked["2026-12-21"][0].edited).toBeUndefined();
   });
 });
-
-describe("steps", () => {
-  const steps = [{ id: "a", title: "Stretch" }, { id: "b", title: "Meds", priority: 1 as const }];
-  it("every day gets the series' steps, unticked", () => {
-    const x = s({ freq: "day", every: 1 }, "2026-12-21", { steps });
-    const { updates } = plan({ ...emptyState(), list: [x] }, store({}), "2026-12-21", "2026-12-22");
-    expect(updates["2026-12-22"][0].steps).toEqual(steps);
-    expect(updates["2026-12-22"][0].steps).not.toBe(updates["2026-12-21"][0].steps);
-  });
-  it("ticking a step isn't an edit; changing the list is", () => {
-    const b = blk("o", 420, { series: "s1", steps });
-    const ticked = { ...b, steps: [{ ...steps[0], done: true }, steps[1]] };
-    expect(markEdited({ k: [ticked] }, () => [b]).k[0].edited).toBeUndefined();
-    const more = { ...b, steps: [...steps, { id: "c", title: "Water" }] };
-    expect(markEdited({ k: [more] }, () => [b]).k[0].edited).toBe(true);
-    const prio = { ...b, steps: [steps[0], { ...steps[1], priority: 2 as const }] };
-    expect(markEdited({ k: [prio] }, () => [b]).k[0].edited).toBe(true);
-  });
-});

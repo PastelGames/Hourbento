@@ -7,7 +7,6 @@ import { blockTasks, byDue, pastDayLabel, type Task } from "./tasks";
 import { Check, TASK_MIME } from "./TaskRow";
 import { TaskChip } from "./TaskChip";
 import { DueGroup } from "./DueGroup";
-import { toggleStep } from "./steps";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
@@ -38,6 +37,7 @@ type Drag = {
   timer?: number;
   shift: boolean;
   alt: boolean;
+  task?: string; // pressed on this task's title: a tap opens the task, not the block
 };
 
 type Props = {
@@ -223,7 +223,12 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     return () => el.removeEventListener("touchmove", stop);
   }, []);
 
+  // The task whose title was just tapped. Opened on the click that follows, not on
+  // pointer up: on touch, that click would land on whatever had just appeared there.
+  const tappedTask = useRef<string | null>(null);
+
   const begin = (e: React.PointerEvent, kind: Drag["kind"], day: number, id: string) => {
+    tappedTask.current = null;
     if (e.button !== 0 || drag.current) return;
     e.stopPropagation();
     const touch = e.pointerType === "touch";
@@ -245,6 +250,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       moved: false,
       shift: e.shiftKey,
       alt: e.altKey,
+      task: (e.target as HTMLElement).closest<HTMLElement>("[data-block-task]")?.dataset.blockTask,
     };
     if (needsHold) {
       d.timer = window.setTimeout(() => {
@@ -307,7 +313,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
         return;
       }
       if (d.moved && preview) onChange(preview);
-      else if (!d.moved && d.kind === "move") onOpen(origin.key, d.id); // a tap opens the editor
+      else if (!d.moved && d.kind === "move") {
+        if (d.task) tappedTask.current = d.task;
+        else onOpen(origin.key, d.id); // a tap opens the editor
+      }
       setPreview(null);
     };
     const key = (e: KeyboardEvent) => {
@@ -517,13 +526,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const l = layout.get(b.id) ?? { lane: 0, of: 1 };
                 const h = (b.end - b.start) * PX_PER_MIN;
                 const active = b.id === activeId;
-                // its own steps first, then the tasks put on it
-                const checks = [
-                  ...(b.steps ?? []).map((st) => ({ id: st.id, title: st.title, done: !!st.done, priority: st.priority,
-                    toggle: () => onChange({ [day.key]: day.blocks.map((x) => (x.id === b.id ? toggleStep(x, st.id) : x)) }) })),
-                  ...blockTasks(b, tasks).map((t) => ({ id: t.id, title: t.title, done: t.done, priority: t.priority,
-                    toggle: () => onToggleTask?.(t.id) })),
-                ];
+                const checks = blockTasks(b, tasks);
                 const doneCount = checks.filter((t) => t.done).length;
                 // rows that fit under the title and time (about 19px each)
                 const room = Math.max(0, Math.floor((h - (week ? 40 : 44)) / 19));
@@ -550,8 +553,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                         <ul className="block-checks">
                           {visible.map((t) => (
                             <li key={t.id} className={t.done ? "done" : ""}>
-                              <Check done={t.done} label={t.title} priority={t.priority} onToggle={t.toggle} />
-                              <span>{t.title}</span>
+                              <Check done={t.done} label={t.title} priority={t.priority} onToggle={() => onToggleTask?.(t.id)} />
+                              <span className="block-task" data-block-task={t.id} role="button" tabIndex={0} title={`Show "${t.title}" in Tasks`}
+                                onClick={() => { if (tappedTask.current === t.id) onOpenTask?.(t.id); tappedTask.current = null; }}
+                                onKeyDown={(e) => e.key === "Enter" && onOpenTask?.(t.id)}>{t.title}</span>
                               {t.priority && !t.done && <i className={`block-prio p${t.priority}`} aria-hidden>!</i>}
                             </li>
                           ))}

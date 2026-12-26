@@ -1,6 +1,5 @@
 // Keeps repeating blocks filled in, and the edits that change a series.
 
-import { seriesSteps } from "./steps";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
@@ -71,7 +70,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     const st = current();
     const s: Series = {
       id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule,
-      ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}), ...seriesSteps(b),
+      ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
     };
     putBlock(key, { ...unlinked(b), series: s.id });
     run([], { ...st, list: [...st.list, s], filled: { ...st.filled, [s.id]: key } });
@@ -91,7 +90,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     if (rule) {
       const s: Series = {
         id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule,
-        ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}), ...seriesSteps(b),
+        ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
       };
       list.push(s);
       filled[s.id] = key;

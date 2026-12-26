@@ -5,7 +5,6 @@ import type { Block } from "./engine";
 import { normalizeUrl, openUrl } from "./platform";
 import { ColorPicker } from "./ColorPicker";
 import { BlockTasks } from "./BlockTasks";
-import { BlockSteps } from "./BlockSteps";
 import type { TaskApi } from "./tasks";
 
 /** How a block repeats: not at all, or as part of a series. */
@@ -28,6 +27,8 @@ type Props = {
   pomo?: { onFocus: (b: Block) => void; logged: boolean; onLog: (b: Block) => void; onUnlog: () => void };
   /** Save this block and add a copy of it right after. */
   onDuplicate?: (b: Block) => void;
+  /** Show one of its tasks in the tasks view (the block is saved first). */
+  onOpenTask?: (id: string) => void;
   onClose: () => void;
 };
 
@@ -37,7 +38,7 @@ const fromInput = (s: string) => {
   return h * 60 + m;
 };
 
-export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onClose, pomo }: Props) {
+export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onOpenTask, onClose, pomo }: Props) {
   const [draft, setDraft] = useState(block);
   const startRule = repeat?.kind === "series" ? repeat.rule : null;
   const [rule, setRule] = useState<RepeatRule | null>(startRule);
@@ -62,8 +63,7 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
     if (end <= draft.start) end = Math.min(24 * 60, draft.start + 15);
     const notes = draft.notes?.trim() || undefined;
     const url = normalizeUrl(draft.url ?? "") || undefined;
-    const steps = draft.steps?.map((s) => ({ ...s, title: s.title.trim() })).filter((s) => s.title);
-    return { ...draft, end, notes, url, steps: steps?.length ? steps : undefined };
+    return { ...draft, end, notes, url };
   };
   const save = () => {
     const b = clean();
@@ -91,9 +91,8 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
               onChange={(e) => e.target.value && setDraft({ ...draft, end: fromInput(e.target.value) })} />
           </label>
         </div>
-        <BlockSteps steps={draft.steps ?? []} repeating={!!rule}
-          onChange={(steps) => setDraft({ ...draft, steps: steps.length ? steps : undefined })} />
         <BlockTasks api={tasks} taskIds={draft.taskIds ?? []}
+          onOpenTask={onOpenTask && ((id) => { save(); onOpenTask(id); })}
           onChange={(ids) => setDraft({ ...draft, taskIds: ids.length ? ids : undefined })} />
         <textarea className="notes-input" placeholder="Notes" rows={3}
           value={draft.notes ?? ""} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />

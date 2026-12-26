@@ -1,4 +1,3 @@
-import { parseStep, freshSteps, toggleStep } from "./steps";
 import { describe, expect, it } from "vitest";
 import { allTags, byDue, dueLabel, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
@@ -147,20 +146,5 @@ describe("searchTasks", () => {
 
   it("finds nothing for an empty search", () => {
     expect(ids("   ")).toEqual([]);
-  });
-});
-
-describe("steps", () => {
-  it("reads a priority and drops empty ones", () => {
-    expect(parseStep("Take meds !1")).toMatchObject({ title: "Take meds", priority: 1 });
-    expect(parseStep("  Stretch  ")).toMatchObject({ title: "Stretch" });
-    expect(parseStep("Stretch")!.priority).toBeUndefined();
-    expect(parseStep(" !2 ")).toBeNull();
-  });
-  it("ticks one and starts fresh", () => {
-    const b = { id: "b", title: "Morning", start: 0, end: 60, color: "0", steps: [{ id: "a", title: "A" }, { id: "c", title: "C" }] };
-    const t = toggleStep(b, "a");
-    expect(t.steps!.map((x) => !!x.done)).toEqual([true, false]);
-    expect(freshSteps(t.steps!).some((x) => x.done)).toBe(false);
   });
 });

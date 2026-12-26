@@ -259,7 +259,7 @@ export default function App() {
       )}
 
       {open && openBlock && (
-        <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate}
+        <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate} onOpenTask={openTask}
           dayKey={open.key} repeat={repeatInfo(openBlock.series)}
           pomo={{
             logged: !!pomo.blockLog(openBlock.id, open.key),

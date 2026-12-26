@@ -112,7 +112,8 @@ Where they come from:
   collect on today, with the day they were due. Tick them off right there.
   Two or more due at the same time (or on the same day without a time) collapse
   into "3 tasks due"; tap it to see and tick them.
-  Tap a task on the plan to show it in the tasks view.
+  Tap a task on the plan, or its name inside a block, to show it in the tasks
+  view with its subtasks open.
 - **Subtasks**: tap a task and use *+ Add a subtask*. The task shows ☑ 2/4; tap
   it to open the checklist under the task, tick items and add more there. A repeat
   or a copy gets the same subtasks, unticked.
