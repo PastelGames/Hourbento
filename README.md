@@ -60,6 +60,10 @@ npm run build   # static build in dist/
 - **Undo**: Ctrl/Cmd+Z, or tap **Undo** (it shows for a few seconds after a change).
   Shift+Ctrl/Cmd+Z or Ctrl+Y redoes. Covers blocks, tasks and repeats, until you
   close the app; while you're typing it undoes text as usual.
+- **Several blocks at once**: Shift-click (or Ctrl/Cmd-click) blocks, or Shift-drag
+  a box over them, then drag any one of them: they all move together, to other days
+  too in week view. On a phone, tap **Select**, tap the blocks, then hold and drag
+  one. **Esc**, *Done* or a click on empty time ends it.
 - **Modes** (top right):
   - **Push**: blocks in the way slide along, cascading.
   - **Shrink**: blocks in the way get shorter, then slide once they hit 15 min.

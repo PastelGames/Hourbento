@@ -58,6 +58,10 @@ export default function App() {
   const openBlock = open && store.get(open.key).find((b) => b.id === open.id);
   const close = useCallback(() => setOpen(null), []);
 
+  // blocks picked to move together; null when not selecting
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const selectedCount = selected ? days.reduce((n, d) => n + d.blocks.filter((b) => selected.has(b.id)).length, 0) : 0;
+
   const [showCals, setShowCals] = useState(false);
   const [openEvent, setOpenEvent] = useState<DayEvent | null>(null);
   const closeCals = useCallback(() => setShowCals(false), []);
@@ -81,6 +85,8 @@ export default function App() {
   const panes: Panes = panesPref === "both" && !canSplit ? "plan" : panesPref;
   const showPlan = panes !== "tasks";
   const showTaskPane = panes !== "plan";
+  // only what's on screen can be selected
+  useEffect(() => setSelected(null), [days[0].key, count, showPlan]);
 
   // a task tapped on the plan opens in the tasks view: beside the plan if there's room
   const [focusTask, setFocusTask] = useState<string | null>(null);
@@ -145,6 +151,7 @@ export default function App() {
   };
 
   const addNow = () => {
+    setSelected(null);
     // into today if it's on screen, otherwise the selected day
     const target = inView ? new Date() : date;
     const key = dateKey(target);
@@ -229,12 +236,15 @@ export default function App() {
             </button>
           ))}
         </div>}
+        {showPlan && <button className={`chip select-chip${selected ? " on" : ""}`} aria-pressed={!!selected}
+          title="Pick several blocks and move them together (or Shift-click them)"
+          onClick={() => setSelected(selected ? null : new Set())}>Select</button>}
       </header>
 
       <div className="panes">
       {showPlan && <main className="card" style={taskVars(palettes.taskColor, palettes.active)}>
         <Timeline days={days} mode={mode} week={week}
-          onChange={store.setDays}
+          onChange={store.setDays} selected={selected} onSelect={setSelected}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
           tasks={tasks.tasks} onToggleTask={tasks.toggle} onOpenTask={openTask}
@@ -250,6 +260,13 @@ export default function App() {
       </div>
 
       {showPlan && <button className="fab" aria-label="Add block" onClick={addNow}>+</button>}
+
+      {selected && (
+        <div className="select-pill" role="status">
+          <span>{selectedCount === 0 ? "Tap blocks to select them" : selectedCount === 1 ? "1 selected" : `${selectedCount} selected · drag one to move all`}</span>
+          <button type="button" onClick={() => setSelected(null)}>Done</button>
+        </div>
+      )}
 
       {undo.visible && (
         <div className="undo-pill" role="group" aria-label="Undo and redo">
