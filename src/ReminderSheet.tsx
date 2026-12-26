@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { askPermission, isMobileApp, markPastShown, permission, show, type Permission } from "./notify";
+import { askPermission, isMobileApp, markPastShown, permission, PHONE_DAYS, show, type Permission } from "./notify";
 import { isTauri } from "./platform";
 import type { Lead, Reminder, ReminderPrefs } from "./reminders";
 import { fmtTime } from "./store";
@@ -59,8 +59,9 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
   const next = prefs.on ? upcoming().filter((r) => r.at > Date.now()).slice(0, 3) : [];
   const when = (t: number) => {
     const d = new Date(t);
-    const today = d.toDateString() === new Date().toDateString();
-    return `${today ? "" : "Tomorrow "}${fmtTime(d.getHours() * 60 + d.getMinutes())}`;
+    const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+    const day = days === 0 ? "" : days === 1 ? "Tomorrow " : `${d.toLocaleDateString(undefined, { weekday: "short" })} `;
+    return `${day}${fmtTime(d.getHours() * 60 + d.getMinutes())}`;
   };
 
   return (
@@ -73,7 +74,7 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
           <span>
             <strong>Reminders on this device</strong>
             <small>
-              {isMobileApp() ? "Scheduled ahead, so they come even when the app is closed. Open it once a day to keep them coming."
+              {isMobileApp() ? "Scheduled ahead, so they come even when the app is closed. Open it at least once a week to keep them coming."
                 : isTauri() ? "They come while Hourbento is open. Minimised is fine."
                 : "They come while this tab is open."}
             </small>
@@ -107,7 +108,7 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
                 <span className="remind-when">{when(r.at)}</span>
                 <span className="remind-what">{r.title}</span>
               </div>
-            )) : <span className="hint">Nothing in the next two days.</span>}
+            )) : <span className="hint">Nothing in the next {isMobileApp() ? `${PHONE_DAYS} days` : "two days"}.</span>}
           </div>
         )}
 

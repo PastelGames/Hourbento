@@ -95,7 +95,7 @@ Where they come from:
 
 - **Browser**: while the tab is open.
 - **Windows/Mac app**: while Hourbento is open (minimised is fine).
-- **iPhone/iPad/Android**: the next two days are scheduled with the system, so they
+- **iPhone/iPad/Android**: the next week is scheduled with the system (up to 60), so they
   come with the app closed; they're re-scheduled when plans change or you open it.
 ## Tasks
 

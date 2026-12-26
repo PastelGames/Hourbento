@@ -3,7 +3,7 @@
 // - Browser and the Windows/Mac app: a timer checks every few seconds while the
 //   app is open (minimised is fine) and shows the ones whose time has come.
 // - iPhone/iPad/Android: the system can't run our timer once the app is closed,
-//   so the next two days of reminders are handed to it ahead of time, and
+//   so the next week of reminders is handed to it ahead of time, and
 //   re-handed whenever plans change or the app is opened.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,6 +16,11 @@ import type { Task } from "./tasks";
 const PREFS_KEY = "planner:notify";
 const SHOWN_KEY = "planner:notified";
 const SCHEDULED_KEY = "planner:notify-scheduled";
+
+/** How far ahead phones are given reminders, so they keep coming if the app isn't opened for a while. */
+export const PHONE_DAYS = 7;
+/** iOS shows a notification silently unless it names a sound; a name it doesn't know plays the usual one. */
+const iosSound = () => (isIOS() ? { sound: "default" } : {});
 
 export type Permission = "granted" | "denied" | "default" | "unsupported";
 
@@ -46,7 +51,7 @@ export async function askPermission(): Promise<Permission> {
 export async function show(r: Pick<Reminder, "id" | "title" | "body">) {
   if (isTauri()) {
     const n = await import("@tauri-apps/plugin-notification");
-    n.sendNotification({ title: r.title, body: r.body });
+    n.sendNotification({ title: r.title, body: r.body, ...iosSound() });
     return;
   }
   if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -57,15 +62,23 @@ export async function show(r: Pick<Reminder, "id" | "title" | "body">) {
 /** Phones: replace what we handed the system before with this list. */
 async function schedule(list: Reminder[]) {
   const n = await import("@tauri-apps/plugin-notification");
+  const { invoke } = await import("@tauri-apps/api/core");
   const before: number[] = JSON.parse(localStorage.getItem(SCHEDULED_KEY) ?? "[]");
-  if (before.length) await n.cancel(before);
   // iOS keeps at most 64 pending; leave room
   const next = list.filter((r) => r.at > Date.now()).slice(0, 60);
-  for (const r of next) {
+  const ids = next.map((r) => numericId(r.id));
+  // the same id replaces itself, so only take back the ones that are gone
+  const gone = before.filter((id) => !ids.includes(id));
+  if (gone.length) await n.cancel(gone);
+  localStorage.setItem(SCHEDULED_KEY, JSON.stringify(ids));
+  let failed: unknown;
+  for (const [i, r] of next.entries()) {
     const at = isIOS() ? iosScheduleDate(r.at) : new Date(r.at);
-    n.sendNotification({ id: numericId(r.id), title: r.title, body: r.body, schedule: n.Schedule.at(at, false, true) });
+    const options = { id: ids[i], title: r.title, body: r.body, ...iosSound(), schedule: n.Schedule.at(at, false, true) };
+    // what sendNotification does, but it hides errors; one that fails shouldn't stop the rest
+    await invoke("plugin:notification|notify", { options }).catch((e) => { failed = e; });
   }
-  localStorage.setItem(SCHEDULED_KEY, JSON.stringify(next.map((r) => numericId(r.id))));
+  if (failed) throw failed;
 }
 
 function loadPrefs(): ReminderPrefs {
@@ -108,7 +121,7 @@ export function useReminders(prefs: ReminderPrefs, tasks: Task[], events: TimedE
   input.current = { prefs, tasks, events };
 
   const list = useCallback(
-    () => upcoming(input.current.prefs, new Date(), (k) => db.read<Block[]>(k, []), input.current.tasks, input.current.events),
+    () => upcoming(input.current.prefs, new Date(), (k) => db.read<Block[]>(k, []), input.current.tasks, input.current.events, isMobileApp() ? PHONE_DAYS : 2),
     [],
   );
 
@@ -136,14 +149,14 @@ export function useReminders(prefs: ReminderPrefs, tasks: Task[], events: TimedE
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", wake); };
   }, [prefs.on, list]);
 
-  // phones: hand the system the next two days, again whenever something changes
+  // phones: hand the system the next week, again whenever something changes
   const { on, blocks, tasks: tLead, events: eLead, summary } = prefs;
   useEffect(() => {
     if (!isMobileApp()) return;
     let pendingRun = 0;
     const run = () => {
       window.clearTimeout(pendingRun);
-      pendingRun = window.setTimeout(() => void schedule(on ? list() : []).catch(() => {}), 800);
+      pendingRun = window.setTimeout(() => void schedule(on ? list() : []).catch((e) => console.error("Scheduling reminders failed", e)), 800);
     };
     run();
     const unsub = db.subscribe(run);

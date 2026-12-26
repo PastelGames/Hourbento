@@ -27,3 +27,9 @@ tauri-plugin-opener = "2"
 tauri-plugin-http = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-apple-reminders = { path = "plugins/apple-reminders" }
+
+# 2.8.1 with one fix: opening the app from a notification crashed it on iOS
+# (see plugins/notification/ios/Sources/NotificationHandler.swift).
+# Drop this once a release has it.
+[patch.crates-io]
+tauri-plugin-notification = { path = "plugins/notification" }
