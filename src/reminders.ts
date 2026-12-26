@@ -26,6 +26,8 @@ export type Reminder = {
   at: number;
   title: string;
   body: string;
+  /** A task still open from an earlier day, reminding again. */
+  again?: true;
 };
 
 export type TimedEvent = { id: string; title: string; start: Date; allDay: boolean };
@@ -70,12 +72,16 @@ export function upcoming(
     if (prefs.tasks !== null) {
       const lead = prefs.tasks;
       for (const t of open) {
-        if (t.due !== key || t.dueTime === undefined) continue;
+        // one that's still open from an earlier day comes back at its time every day,
+        // like it does on the plan (a daily routine you didn't tick off yesterday, say)
+        if (!t.due || t.due > key || t.dueTime === undefined) continue;
+        const late = t.due < key && !t.repeat ? " · overdue" : "";
         out.push({
           id: `t:${t.id}:${key}:${t.dueTime}:${lead}`,
           at: at(day, t.dueTime - lead),
           title: t.title,
-          body: lead === 0 ? `Due now · ${fmtTime(t.dueTime)}` : `Due in ${lead} min · ${fmtTime(t.dueTime)}`,
+          body: (lead === 0 ? `Due now · ${fmtTime(t.dueTime)}` : `Due in ${lead} min · ${fmtTime(t.dueTime)}`) + late,
+          ...(t.due < key ? { again: true as const } : {}),
         });
       }
     }
@@ -118,6 +124,17 @@ export function upcoming(
  */
 export function due(list: Reminder[], now: number, shown: Record<string, number>, grace = 10 * 60_000): Reminder[] {
   return list.filter((r) => r.at <= now && r.at > now - grace && !(r.id in shown));
+}
+
+/**
+ * The `max` reminders to hand a phone. Everything reminding for the first time
+ * goes in before tasks reminding again, so a pile of overdue tasks doesn't
+ * crowd out next week's plans.
+ */
+export function fit(list: Reminder[], max: number): Reminder[] {
+  const first = list.filter((r) => !r.again).slice(0, max);
+  const again = list.filter((r) => r.again).slice(0, max - first.length);
+  return [...first, ...again].sort((a, b) => a.at - b.at);
 }
 
 /** A stable 31-bit number for a reminder id (phones want numeric notification ids). */

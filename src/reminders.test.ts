@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./engine";
-import { DEFAULT_PREFS, due, iosScheduleDate, numericId, upcoming, type ReminderPrefs } from "./reminders";
+import { DEFAULT_PREFS, due, fit, iosScheduleDate, numericId, upcoming, type ReminderPrefs } from "./reminders";
 import type { Task } from "./tasks";
 
 const now = new Date(2026, 11, 21, 8, 0); // Mon 21 Dec, 8:00
@@ -37,7 +37,27 @@ describe("upcoming reminders", () => {
       task("Done", { due: "2026-12-21", dueTime: 900, done: true }),
       task("Untimed", { due: "2026-12-21" }),
     ], []);
-    expect(r.map((x) => [hm(x.at), x.title, x.body])).toEqual([["21 14:45", "Pay", "Due in 15 min · 3:00pm"]]);
+    expect(r.map((x) => [hm(x.at), x.title, x.body])).toEqual([
+      ["21 14:45", "Pay", "Due in 15 min · 3:00pm"],
+      ["22 14:45", "Pay", "Due in 15 min · 3:00pm · overdue"], // if it isn't ticked off today
+    ]);
+  });
+
+  it("reminds again every day about a timed task still open from before", () => {
+    const r = upcoming({ ...on, blocks: null }, now, days({}), [
+      task("Bedtime", { due: "2026-12-04", dueTime: 1320, repeat: { every: 1, unit: "day" } }),
+      task("Pay", { due: "2026-12-20", dueTime: 900 }),
+      task("Later", { due: "2026-12-22", dueTime: 960 }),
+    ], []);
+    expect(r.map((x) => [hm(x.at), x.title, x.body, !!x.again])).toEqual([
+      ["21 15:00", "Pay", "Due now · 3:00pm · overdue", true],
+      ["21 22:00", "Bedtime", "Due now · 10:00pm", true],
+      ["22 15:00", "Pay", "Due now · 3:00pm · overdue", true],
+      ["22 16:00", "Later", "Due now · 4:00pm", false],
+      ["22 22:00", "Bedtime", "Due now · 10:00pm", true],
+    ]);
+    expect(new Set(r.map((x) => x.id)).size).toBe(5);
+    expect(fit(r, 3).map((x) => hm(x.at))).toEqual(["21 15:00", "21 22:00", "22 16:00"]);
   });
 
   it("reminds about timed calendar events, not all-day ones", () => {

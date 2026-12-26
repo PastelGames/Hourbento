@@ -17,7 +17,7 @@ import { usePinnedTags, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
 import { useSavedFilters } from "./filters";
 import { unlinked } from "./series";
-import { useReminderPrefs, useReminders } from "./notify";
+import { isMobileApp, PHONE_DAYS, useReminderPrefs, useReminders } from "./notify";
 import { Reminders } from "./ReminderSheet";
 import { usePomodoro } from "./usePomodoro";
 import { PomodoroSheet } from "./PomodoroSheet";
@@ -114,7 +114,7 @@ export default function App() {
   const [remindPrefs, setRemindPrefs] = useReminderPrefs();
   const [showRemind, setShowRemind] = useState(false);
   const closeRemind = useCallback(() => setShowRemind(false), []);
-  const soonEvents = useRangeEvents(cals.sources, cals.feeds, new Date(new Date().setHours(0, 0, 0, 0)), 2);
+  const soonEvents = useRangeEvents(cals.sources, cals.feeds, new Date(new Date().setHours(0, 0, 0, 0)), isMobileApp() ? PHONE_DAYS : 2);
   const flatSoon = useMemo(() => soonEvents.flat(), [soonEvents]);
   const taskList = useMemo(() => Object.values(tasks.tasks), [tasks.tasks]);
   const upcomingReminders = useReminders(remindPrefs, taskList, flatSoon);
