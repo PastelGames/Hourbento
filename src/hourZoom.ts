@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 export const DEFAULT_HOUR = 64;
-const MIN_HOUR = 32;
+const MIN_HOUR = 48; // half an hour still fits a line of text
 const MAX_HOUR = 192;
 const KEY = "planner:hour-px";
 

@@ -431,7 +431,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const showHead = week || anyAllDay;
 
   return (
-    <div className={`scroll${week ? " week" : ""}${zooming ? " zooming" : ""}${hourPx < 52 ? " compact" : ""}`} ref={scrollRef}>
+    <div className={`scroll${week ? " week" : ""}${zooming ? " zooming" : ""}`} ref={scrollRef}>
       <div className="tgrid" style={{ "--cols": days.length, "--hour": `${hourPx}px` } as React.CSSProperties}>
         {showHead && (
           <>
