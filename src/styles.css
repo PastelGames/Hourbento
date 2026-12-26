@@ -1061,6 +1061,17 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .task-search { display: flex; gap: 8px; align-items: center; }
 .task-search .field { flex: 1; min-width: 0; }
 .search-btn { font-size: 15px; }
+.tasks-head { position: relative; } /* the sort popover hangs off its right edge, so it always fits */
+.sort-pick .btn { white-space: nowrap; }
+.sort-pop {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 220px; padding: 10px; border-radius: 12px;
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.sort-pop .filter-sort { justify-content: space-between; flex-wrap: nowrap; white-space: nowrap; }
+.sort-pop .field { width: 125px; min-width: 0; }
+.panes-both .sort-label { display: none; } /* little room side by side */
+@media (max-width: 600px) { .sort-label { display: none; } }
 .search-summary { margin: 2px 8px 6px; }
 
 /* priority on a coloured block: a white tag with a coloured "!" shows on any colour */

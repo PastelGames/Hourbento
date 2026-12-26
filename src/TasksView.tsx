@@ -2,11 +2,11 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import * as db from "./db";
 import { dateKey, fmtTime, startOfWeek } from "./store";
 import {
-  contextFor, defaultValue, describe, fieldOf, FIELDS, matches, newRule, opOf, parseInterval, sorter, SORTS, UNITS, wantsDone,
-  type Field, type Filter, type FilterApi, type Rule, type SortBy, type ValueKind,
+  contextFor, defaultValue, describe, fieldOf, FIELDS, matches, newRule, opOf, orderLabel, parseInterval, sorter, SORTS, thenOptions, UNITS, useTaskSort, wantsDone,
+  type Field, type Filter, type FilterApi, type Order, type Rule, type SortBy, type ValueKind,
 } from "./filters";
 import {
-  allTags, byDue, cleanTag, dueLabel, hasTag, inTag, parentTag, parseTask, scheduleIndex, searchTasks, splitPasted, tagColor, tagTree, taskText,
+  allTags, cleanTag, dueLabel, hasTag, inTag, parentTag, parseTask, scheduleIndex, searchTasks, splitPasted, tagColor, tagTree, taskText,
   PRIORITY_LABEL, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
@@ -129,7 +129,10 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
     : active
     ? all.filter((t) => matches(t, active, ctx))
     : all.filter((t) => inScope(t) && filter.every((g) => hasTag(t, g)));
-  const open = matching.filter((t) => !t.done).sort(active ? sorter(active.sort) : byDue);
+  const [listOrder, setListOrder] = useTaskSort();
+  // a filter has its own sort, saved with it
+  const order: Order = active ? { sort: active.sort, then: active.then } : listOrder;
+  const open = matching.filter((t) => !t.done).sort(sorter(order.sort, order.then));
   // a filter for finished tasks shows them without opening "Done"
   const doneOpen = showDone || (!!active && wantsDone(active)) || (searching && !!q);
   const done = matching.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
@@ -194,6 +197,9 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
       }
       s.tasks.push(t);
     }
+    // days stay in order however the tasks in them are sorted
+    const at = (k: string) => (k === "overdue" ? "" : k);
+    sections.sort((a, b) => (at(a.key) < at(b.key) ? -1 : 1));
   } else {
     sections.push({ key: "~all", head: null, tasks: open });
   }
@@ -345,6 +351,9 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
             <button type="button" className="btn ghost small search-btn" aria-label="Search tasks" title="Search tasks (/)"
               onClick={() => setQuery("")}>🔍</button>
           )}
+          {!selecting && !draft && !searching && all.length > 0 && (
+            <SortMenu order={order} onChange={(o) => (saved ? filters.put({ ...saved, ...o }) : setListOrder(o))} />
+          )}
           {!selecting && !draft && !searching && (saved
             ? <>
                 <button type="button" className={`btn ghost small pin-btn${saved.pinned ? " on" : ""}`} aria-pressed={!!saved.pinned}
@@ -479,6 +488,53 @@ function RuleValue({ kind, value, tags, onChange }: {
   }
 }
 
+/** "Sort by" and, where it makes a difference, "then by". */
+function SortFields({ order, onChange }: { order: Order; onChange: (o: Order) => void }) {
+  const then = thenOptions(order.sort);
+  return (
+    <>
+      <label className="filter-sort">
+        Sort by
+        <select className="field" value={order.sort} onChange={(e) => onChange({ sort: e.target.value as SortBy, then: undefined })}>
+          {SORTS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      </label>
+      {then.length > 0 && (
+        <label className="filter-sort">
+          Then by
+          <select className="field" value={order.then ?? ""} onChange={(e) => onChange({ sort: order.sort, then: (e.target.value || undefined) as SortBy | undefined })}>
+            {then.map((x) => <option key={x.id ?? ""} value={x.id ?? ""}>{x.label}</option>)}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** The sort button above a list, and its popover. */
+function SortMenu({ order, onChange }: { order: Order; onChange: (o: Order) => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  const label = orderLabel(order);
+  return (
+    <div className="sort-pick" ref={root}>
+      <button type="button" className={`btn small ${order.sort === "due" && !order.then ? "ghost" : "tonal"}`} aria-expanded={open}
+        aria-label={`Sort: ${label}`} title={`Sorted by ${label}`} onClick={() => setOpen(!open)}>
+        ↕<span className="sort-label"> {label}</span>
+      </button>
+      {open && <div className="sort-pop" role="group" aria-label="Sort"><SortFields order={order} onChange={onChange} /></div>}
+    </div>
+  );
+}
+
 function FilterEditor({ draft, onChange, tags, count, isNew, onSave, onCancel, onDelete }: {
   draft: Filter; onChange: (f: Filter) => void; tags: string[]; count: number; isNew: boolean;
   onSave: () => void; onCancel: () => void; onDelete: () => void;
@@ -532,12 +588,7 @@ function FilterEditor({ draft, onChange, tags, count, isNew, onSave, onCancel, o
       <button type="button" className="btn ghost small rule-add"
         onClick={() => onChange({ ...draft, rules: [...draft.rules, newRule("tag", tags)] })}>+ Add condition</button>
       <div className="filter-foot">
-        <label className="filter-sort">
-          Sort by
-          <select className="field" value={draft.sort} onChange={(e) => onChange({ ...draft, sort: e.target.value as SortBy })}>
-            {SORTS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-          </select>
-        </label>
+        <SortFields order={draft} onChange={(o) => onChange({ ...draft, ...o })} />
         <span className="filter-count">{count} {count === 1 ? "task matches" : "tasks match"}</span>
         <span className="spacer" />
         {!isNew && (confirm

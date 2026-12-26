@@ -141,7 +141,12 @@ Where they come from:
   save; the list previews as you build it. Saved filters sit in the sidebar (↑↓ to
   reorder, ✎ to edit) and sync between devices. 📌 a filter to put it with your
   pinned tags and give it its own section at the top of All tasks. New tasks added inside a filter get
-  its tags.- **Select several**: *Select* (or Ctrl/Cmd-click a task), tap tasks, then use the
+  its tags.
+- **Sort**: pick due date, priority, newest first or A–Z at the top of any list (↕),
+  and what to sort by after that: *Due date* then *Priority* puts each day's most
+  important tasks first, whatever their time. It's remembered on this device; in a saved filter it changes that filter's own sort.
+  Sections (days, pinned tags) stay, with the tasks sorted inside them.
+- **Select several**: *Select* (or Ctrl/Cmd-click a task), tap tasks, then use the
   bar at the bottom: Complete, Reopen, set a due date or priority, add or remove a
   tag, Duplicate or Delete (tap twice). Esc or *Cancel* stops selecting.- **Duplicate**: in a block's editor, it saves the block and puts a copy right
   after it (pushing later blocks along), then opens the copy. In a task's editor, it
