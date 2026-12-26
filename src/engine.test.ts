@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdit, DEFAULT_BOUNDS, insertBlock, type Block } from "./engine";
+import { applyEdit, DEFAULT_BOUNDS, insertBlock, moveGroup, type Block, type Mode } from "./engine";
 
 const blk = (id: string, start: number, end: number): Block => ({ id, title: id, start, end, color: "" });
 const pos = (bs: Block[]) => Object.fromEntries(bs.map((b) => [b.id, [b.start, b.end]]));
@@ -146,5 +146,42 @@ describe("free", () => {
     expect(pos(applyEdit(day, { kind: "move", id: "a", delta: 30 }, "free"))).toEqual({
       a: [570, 630], b: [600, 660], c: [660, 720],
     });
+  });
+});
+
+describe("moving several blocks", () => {
+  const go = (days: Block[][], ids: string[], delta: number, d = 0, mode: Mode = "push", fixed: { start: number; end: number }[][] = []) =>
+    moveGroup(days, new Set(ids), { delta, days: d }, mode, DEFAULT_BOUNDS, fixed);
+
+  it("with one block it does the same as a single drag", () => {
+    const walls = [{ start: 690, end: 750 }];
+    for (const mode of ["push", "shrink", "free"] as const)
+      for (const id of ["a", "b", "c"])
+        for (const delta of [-600, -90, -45, -15, 15, 30, 60, 120, 900])
+          expect(pos(go([day], [id], delta, 0, mode, [walls])[0]), `${mode} ${id} ${delta}`)
+            .toEqual(pos(applyEdit(day, { kind: "move", id, delta }, mode, DEFAULT_BOUNDS, walls)));
+  });
+  it("keeps the spacing and pushes what's below", () => {
+    expect(pos(go([day], ["a", "b"], 30)[0])).toEqual({ a: [570, 630], b: [630, 690], c: [690, 750] });
+  });
+  it("carries along a block caught in the middle, both ways", () => {
+    expect(pos(go([day], ["a", "c"], 30)[0])).toEqual({ a: [570, 630], b: [630, 690], c: [690, 750] });
+    expect(pos(go([day], ["a", "c"], -30)[0])).toEqual({ a: [510, 570], b: [570, 630], c: [630, 690] });
+  });
+  it("free: only the group moves", () => {
+    expect(pos(go([day], ["a", "b"], 30, 0, "free")[0])).toEqual({ a: [570, 630], b: [630, 690], c: [660, 720] });
+  });
+  it("stops together at the edge of the day, on every day", () => {
+    const [x, y] = go([[blk("a", 60, 120)], [blk("b", 540, 600)]], ["a", "b"], -300);
+    expect([pos(x), pos(y)]).toEqual([{ a: [0, 60] }, { b: [480, 540] }]);
+  });
+  it("moves to other days, making room there, and stays within the days shown", () => {
+    const week = [[blk("a", 540, 600), blk("b", 600, 660)], [blk("x", 570, 630), blk("w", 500, 560)], [blk("z", 0, 60)]];
+    const r = go(week, ["a", "b"], 0, 1);
+    expect(r[0]).toEqual([]);
+    expect(pos(r[1])).toEqual({ a: [540, 600], b: [600, 660], x: [660, 720], w: [480, 540] });
+    expect(r[2]).toBe(week[2]);
+    expect(pos(go(week, ["a", "x"], 0, 5)[2])).toMatchObject({ x: [570, 630] });
+    expect(go(week, ["a", "x"], 0, -3)).toBe(week);
   });
 });

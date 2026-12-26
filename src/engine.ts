@@ -196,4 +196,109 @@ export function applyEdit(
   }
 }
 
+// ---------- moving several blocks at once ----------
+
+/** A block of the group: where it was (null if it comes from another day) and where it's going. */
+type Mover = { was: Block | null; now: Block };
+
+/** Push (or shrink) `others` down out of the group's way. The group itself never gives. */
+function settleDown(others: Block[], movers: Mover[], mode: Mode, b: Bounds, walls: Wall[]): Block[] {
+  let cursor = -Infinity;
+  const out = new Map<string, Block>();
+  for (const o of [...others].sort((p, q) => p.start - q.start || p.end - q.end)) {
+    // below every member that was above it, above the rest where it fits
+    const above = movers.filter((m) => (m.was ?? m.now).start <= o.start);
+    const below = movers.filter((m) => (m.was ?? m.now).start > o.start && !(m.was && m.was.start < o.end));
+    const floor = Math.max(cursor, ...above.map((m) => m.now.end));
+    if (o.start >= floor) continue;
+    const avoid = [...wallsFor(walls, o), ...below.map((m) => m.now)].sort((p, q) => p.start - q.start || p.end - q.end);
+    const n = { ...o };
+    if (mode === "push") {
+      n.start = fitDown(floor, o.end - o.start, avoid);
+      n.end = n.start + (o.end - o.start);
+    } else {
+      const s = clearDown(floor, o.end, avoid);
+      if (o.end - s >= b.min) {
+        n.start = s;
+      } else {
+        n.start = fitDown(s, b.min, avoid);
+        n.end = n.start + b.min;
+      }
+    }
+    out.set(o.id, n);
+    cursor = n.end;
+  }
+  return others.map((o) => out.get(o.id) ?? o);
+}
+
+/** The day upside down, so pushing up is pushing down. */
+const flip = <T extends Wall>(x: T): T => ({ ...x, start: 0 - x.end, end: 0 - x.start });
+
+function settleUp(others: Block[], movers: Mover[], mode: Mode, b: Bounds, walls: Wall[]): Block[] {
+  const flipped = movers.map((m) => ({ was: m.was && flip(m.was), now: flip(m.now) }));
+  return settleDown(others.map(flip), flipped, mode, b, walls.map(flip)).map(flip);
+}
+
+/**
+ * Move several blocks together, on one day or across the days shown: all by the
+ * same number of minutes and days, keeping their spacing. Neighbours make way as
+ * for a single block. The move is cut short where the group (or, within a day,
+ * something it pushes) would leave the day or the days given. Days that don't
+ * change come back as the same array.
+ */
+export function moveGroup(
+  days: Block[][],
+  ids: ReadonlySet<string>,
+  move: { delta: number; days: number },
+  mode: Mode,
+  bounds: Bounds = DEFAULT_BOUNDS,
+  fixed: Wall[][] = [],
+): Block[][] {
+  const groups = days.map((d) => d.filter((x) => ids.has(x.id)));
+  const all = groups.flat();
+  if (!all.length) return days;
+  const used = groups.flatMap((g, i) => (g.length ? [i] : []));
+  const shift = Math.min(days.length - 1 - used[used.length - 1], Math.max(-used[0], move.days));
+  const delta = Math.min(bounds.dayEnd - Math.max(...all.map((x) => x.end)),
+    Math.max(bounds.dayStart - Math.min(...all.map((x) => x.start)), move.delta));
+  const by = (x: Block, d: number): Block => ({ ...x, start: x.start + d, end: x.end + d });
+
+  if (shift !== 0) {
+    return days.map((day, i) => {
+      const arrivals = (groups[i - shift] ?? []).map((x) => by(x, delta));
+      if (!arrivals.length && !groups[i].length) return day;
+      const others = day.filter((x) => !ids.has(x.id));
+      const placed = [...others, ...arrivals];
+      if (mode === "free" || !arrivals.length) return placed;
+      // no direction of travel: what starts before the group goes up, the rest down
+      const first = Math.min(...arrivals.map((x) => x.start));
+      const movers = arrivals.map((now) => ({ was: null, now }));
+      const walls = fixed[i] ?? [];
+      const top = settleUp(others.filter((x) => x.start < first), [{ was: null, now: { ...arrivals[0], start: first, end: bounds.dayEnd } }], mode, bounds, walls);
+      const rest = settleDown(others.filter((x) => x.start >= first), movers, mode, bounds, walls);
+      return inBounds([...top, ...rest, ...arrivals], bounds) ?? placed;
+    });
+  }
+
+  const at = (d: number): Block[][] | null => {
+    const out: Block[][] = [];
+    for (const [i, day] of days.entries()) {
+      if (!groups[i].length) { out.push(day); continue; }
+      const movers = groups[i].map((was) => ({ was, now: by(was, d) }));
+      let others = day.filter((x) => !ids.has(x.id));
+      if (mode !== "free") others = (d > 0 ? settleDown : settleUp)(others, movers, mode, bounds, fixed[i] ?? []);
+      const placed = new Map([...others, ...movers.map((m) => m.now)].map((x) => [x.id, x]));
+      const next = inBounds(day.map((x) => placed.get(x.id)!), bounds);
+      if (!next) return null;
+      out.push(next);
+    }
+    return out;
+  };
+  for (let d = delta; d !== 0; d -= Math.sign(d)) {
+    const r = at(d);
+    if (r) return r;
+  }
+  return days;
+}
+
 export const snap = (minutes: number, to: number) => Math.round(minutes / to) * to;

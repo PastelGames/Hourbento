@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { applyEdit, DEFAULT_BOUNDS, insertBlock, snap, type Block, type EditKind, type Mode, type Wall } from "./engine";
+import { applyEdit, DEFAULT_BOUNDS, insertBlock, moveGroup, snap, type Block, type EditKind, type Mode, type Wall } from "./engine";
 import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
@@ -22,7 +22,7 @@ const EDGE = 48; // auto-scroll zone, px
 export type Day = { date: Date; key: string; blocks: Block[]; events: DayEvent[] };
 
 type Drag = {
-  kind: EditKind | "create";
+  kind: EditKind | "create" | "select"; // select: a box dragged over empty time
   id: string;
   day: number; // column the drag started in
   cur: number; // column under the pointer (moves only)
@@ -37,6 +37,9 @@ type Drag = {
   timer?: number;
   shift: boolean;
   alt: boolean;
+  mod: boolean; // pressed with Shift, Ctrl or Cmd: a click selects
+  group?: ReadonlySet<string>; // the selected blocks, when one of them is dragged
+  base?: ReadonlySet<string> | null; // what was selected before the box
   task?: string; // pressed on this task's title: a tap opens the task, not the block
 };
 
@@ -50,6 +53,9 @@ type Props = {
   onPickDay?: (d: Date) => void;
   tasks?: Record<string, Task>;
   onToggleTask?: (id: string) => void;
+  /** The selected blocks; null when not selecting. */
+  selected: ReadonlySet<string> | null;
+  onSelect: (ids: ReadonlySet<string> | null) => void;
   /** A task on the plan was tapped. */
   onOpenTask?: (id: string) => void;
 };
@@ -95,7 +101,7 @@ export function timedFor(day: Day): Timed[] {
     });
 }
 
-export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask, onOpenTask }: Props) {
+export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask, onOpenTask, selected, onSelect }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
@@ -103,6 +109,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const [activeId, setActiveId] = useState<string | null>(null);
   // a task being dragged in from the task list: onto a block, or a new block at `start`
   const [dropAt, setDropAt] = useState<{ day: number; blockId?: string; start?: number } | null>(null);
+  // the box being dragged to select, in minutes, over columns a to b
+  const [box, setBox] = useState<{ a: number; b: number; start: number; end: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
   const palette = usePalette();
 
@@ -163,9 +171,28 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       return;
     }
 
+    if (d.kind === "select") {
+      if (!d.moved) return;
+      const from = clamp(d.startContentY / PX_PER_MIN, 0, 24 * 60);
+      const to = clamp(y / PX_PER_MIN, 0, 24 * 60);
+      const col = columnAt(d.lastClientX);
+      const r = { a: Math.min(d.day, col), b: Math.max(d.day, col), start: Math.min(from, to), end: Math.max(from, to) };
+      setBox(r);
+      const hit = days.slice(r.a, r.b + 1).flatMap((x) => x.blocks.filter((b) => b.start < r.end && b.end > r.start));
+      onSelect(new Set([...(d.base ?? []), ...hit.map((b) => b.id)]));
+      return;
+    }
+
     const delta = snap((y - d.startContentY) / PX_PER_MIN, SNAP);
     const m = effectiveMode(d);
     if (d.kind === "move") d.cur = columnAt(d.lastClientX);
+
+    if (d.group) {
+      const before = days.map((x) => x.blocks);
+      const next = moveGroup(before, d.group, { delta, days: d.cur - d.day }, m, DEFAULT_BOUNDS, timed);
+      setPreview(Object.fromEntries(days.flatMap((x, i) => (next[i] === before[i] ? [] : [[x.key, next[i]]]))));
+      return;
+    }
 
     if (d.kind !== "move" || d.cur === d.day) {
       // calendar events are walls: pushed neighbours flow around them
@@ -197,7 +224,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
         let vx = 0;
         if (d.lastClientY < r.top + EDGE + 40) vy = -Math.ceil((r.top + EDGE + 40 - d.lastClientY) / 6);
         else if (d.lastClientY > r.bottom - EDGE) vy = Math.ceil((d.lastClientY - (r.bottom - EDGE)) / 6);
-        if (d.kind === "move") {
+        if (d.kind === "move" || d.kind === "select") {
           if (d.lastClientX < r.left + EDGE + 56) vx = -Math.ceil((r.left + EDGE + 56 - d.lastClientX) / 6);
           else if (d.lastClientX > r.right - EDGE) vx = Math.ceil((d.lastClientX - (r.right - EDGE)) / 6);
         }
@@ -231,6 +258,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     tappedTask.current = null;
     if (e.button !== 0 || drag.current) return;
     e.stopPropagation();
+    const mod = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (kind === "create" && (selected || mod)) kind = "select";
     const touch = e.pointerType === "touch";
     // On touch, moving a block (or creating one) needs a long-press so the
     // timeline can still scroll. Resize handles respond immediately.
@@ -250,7 +279,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       moved: false,
       shift: e.shiftKey,
       alt: e.altKey,
-      task: (e.target as HTMLElement).closest<HTMLElement>("[data-block-task]")?.dataset.blockTask,
+      mod,
+      group: kind === "move" && selected?.has(id) ? selected : undefined,
+      base: selected,
+      task: selected || mod ? undefined : (e.target as HTMLElement).closest<HTMLElement>("[data-block-task]")?.dataset.blockTask,
     };
     if (needsHold) {
       d.timer = window.setTimeout(() => {
@@ -290,8 +322,15 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       clearTimeout(d.timer);
       drag.current = null;
       setActiveId(null);
+      setBox(null);
       if (e.type === "pointercancel") {
         setPreview(null);
+        if (d.kind === "select" && d.moved) onSelect(d.base ?? null);
+        return;
+      }
+      if (d.kind === "select") {
+        // a click on empty time ends selecting (not a tap: too easy to do by accident)
+        if (!d.moved && e.pointerType !== "touch") onSelect(null);
         return;
       }
       const origin = days[d.day];
@@ -314,17 +353,27 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       }
       if (d.moved && preview) onChange(preview);
       else if (!d.moved && d.kind === "move") {
-        if (d.task) tappedTask.current = d.task;
+        if (selected || d.mod) {
+          const next = new Set(selected);
+          if (!next.delete(d.id)) next.add(d.id);
+          onSelect(next);
+        } else if (d.task) tappedTask.current = d.task;
         else onOpen(origin.key, d.id); // a tap opens the editor
       }
       setPreview(null);
     };
     const key = (e: KeyboardEvent) => {
       const d = drag.current;
-      if (!d?.armed) return;
+      if (!d) {
+        if (e.key === "Escape" && e.type === "keydown" && selected && !document.querySelector(".scrim")) onSelect(null);
+        return;
+      }
+      if (!d.armed) return;
       if (e.key === "Escape") {
         drag.current = null;
         setActiveId(null);
+        setBox(null);
+        if (d.kind === "select") onSelect(d.base ?? null);
         setPreview(null);
         return;
       }
@@ -461,6 +510,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   onChange({ [day.key]: insertBlock(day.blocks, nb, mode, DEFAULT_BOUNDS, walls(i)) });
                 }
               }}>
+              {box && i >= box.a && i <= box.b && (
+                <div className="select-box-area" style={{ top: box.start * PX_PER_MIN, height: (box.end - box.start) * PX_PER_MIN }} />
+              )}
               {marks.map(({ id, start, time, ts }) => {
                 const l = markLanes.get(id)!;
                 // over a block or event it takes the right side, so their titles stay readable
@@ -525,7 +577,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
               {shown.map((b) => {
                 const l = layout.get(b.id) ?? { lane: 0, of: 1 };
                 const h = (b.end - b.start) * PX_PER_MIN;
-                const active = b.id === activeId;
+                const active = b.id === activeId || (!!preview && !!drag.current?.group?.has(b.id));
                 const checks = blockTasks(b, tasks);
                 const doneCount = checks.filter((t) => t.done).length;
                 // rows that fit under the title and time (about 19px each)
@@ -533,7 +585,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const visible = checks.length > room ? checks.slice(0, Math.max(0, room - 1)) : checks;
                 return (
                   <div key={b.id} data-id={b.id}
-                    className={`block${active ? " active" : ""}${h < 34 ? " tiny" : ""}${dropAt?.blockId === b.id ? " drop-target" : ""}`}
+                    className={`block${active ? " active" : ""}${selected?.has(b.id) ? " selected" : ""}${h < 34 ? " tiny" : ""}${dropAt?.blockId === b.id ? " drop-target" : ""}`}
                     style={{
                       ...colorVars(b.color, palette),
                       top: b.start * PX_PER_MIN,
