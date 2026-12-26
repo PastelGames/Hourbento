@@ -249,6 +249,7 @@ export default function App() {
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
           tasks={tasks.tasks} onToggleTask={tasks.toggle} onOpenTask={openTask}
+          onSetTaskTime={(id, due, dueTime) => tasks.updateMany([id], (t) => ({ ...t, due, dueTime }))}
           onPickDay={(d) => { setDate(d); setView("day"); }} />
       </main>}
       {showTaskPane && (

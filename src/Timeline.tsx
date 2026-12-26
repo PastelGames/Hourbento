@@ -8,6 +8,7 @@ import { useAxisScroll } from "./axisScroll";
 import { useHourZoom } from "./hourZoom";
 import { Check, TASK_MIME } from "./TaskRow";
 import { TaskChip } from "./TaskChip";
+import { DropMenu, type DropChoice } from "./DropMenu";
 import { DueGroup } from "./DueGroup";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
@@ -58,7 +59,12 @@ type Props = {
   onSelect: (ids: ReadonlySet<string> | null) => void;
   /** A task on the plan was tapped. */
   onOpenTask?: (id: string) => void;
+  /** Make a task due on a day at a time (minutes from midnight). */
+  onSetTaskTime?: (id: string, key: string, time: number) => void;
 };
+
+/** Where a dragged task is: the time under it, and the block if it's over one. */
+type DropSpot = { day: number; start: number; blockId?: string };
 
 type Span = { id: string; start: number; end: number };
 type Timed = Span & { ev: DayEvent };
@@ -101,14 +107,18 @@ export function timedFor(day: Day): Timed[] {
     });
 }
 
-export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask, onOpenTask, selected, onSelect }: Props) {
+export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask, onOpenTask, onSetTaskTime, selected, onSelect }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<DayUpdates | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  // a task being dragged in from the task list: onto a block, or a new block at `start`
-  const [dropAt, setDropAt] = useState<{ day: number; blockId?: string; start?: number } | null>(null);
+  // a task being dragged in from the task list
+  const [dropAt, setDropAt] = useState<DropSpot | null>(null);
+  // a task that was dropped: asking whether to change its time or make a block
+  const [asking, setAsking] = useState<(DropSpot & { key: string; task: string; x: number; y: number }) | null>(null);
+  const asked = asking && days[asking.day]?.key === asking.key && tasks[asking.task] ? asking : null;
+  const drop = dropAt ?? asked;
   // the box being dragged to select, in minutes, over columns a to b
   const [box, setBox] = useState<{ a: number; b: number; start: number; end: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -164,6 +174,44 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       }
     });
     return best;
+  };
+
+  const dropSpot = (e: React.DragEvent, day: number): DropSpot => ({
+    day,
+    start: clamp(snap(contentY(e.clientY) / pxPerMin - 30, SNAP), 0, 23 * 60),
+    blockId: (e.target as HTMLElement).closest<HTMLElement>(".block")?.dataset.id,
+  });
+
+  /** On enter as well as over: a drop right after crossing into another day counts too. */
+  const dragOver = (e: React.DragEvent, day: number) => {
+    if (!e.dataTransfer.types.includes(TASK_MIME)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    const next = dropSpot(e, day);
+    setAsking(null);
+    setDropAt((cur) => (cur && cur.day === next.day && cur.blockId === next.blockId && cur.start === next.start ? cur : next));
+  };
+
+  const dropChoices = ({ day: i, key, start, blockId, task: id }: NonNullable<typeof asking>): DropChoice[] => {
+    const day = days[i];
+    const task = tasks[id];
+    const end = start + 60;
+    const over = day.blocks.find((b) => b.id === blockId);
+    const out: DropChoice[] = [
+      { label: task.dueTime === undefined ? "Set task time" : "Change task time",
+        detail: `Due ${day.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${fmtTime(start)}`,
+        run: () => onSetTaskTime?.(id, key, start) },
+      { label: "Create time block", detail: `${fmtTime(start)} – ${fmtTime(end)}`,
+        run: () => {
+          const nb: Block = { id: newId(), title: task.title, start, end, color: pickColor(day.blocks, palette), taskIds: [id] };
+          onChange({ [key]: insertBlock(day.blocks, nb, mode, DEFAULT_BOUNDS, walls(i)) });
+        } },
+    ];
+    if (over && !over.taskIds?.includes(id)) out.push({
+      label: "Add to this block", detail: over.title || "Untitled",
+      run: () => onChange({ [key]: day.blocks.map((b) => (b.id === over.id ? { ...b, taskIds: [...(b.taskIds ?? []), id] } : b)) }),
+    });
+    return out;
   };
 
   const effectiveMode = (d: Drag): Mode => (d.shift ? "shrink" : d.alt ? "free" : mode);
@@ -496,36 +544,19 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
             <div key={day.key} className={`col${isToday ? " is-today" : ""}`} style={{ height: 24 * hourPx }}
               ref={(el) => { colRefs.current[i] = el; }}
               onPointerDown={(e) => begin(e, "create", i, newId())}
-              onDragOver={(e) => {
-                if (!e.dataTransfer.types.includes(TASK_MIME)) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "copy";
-                const el = (e.target as HTMLElement).closest<HTMLElement>(".block");
-                const next = el?.dataset.id
-                  ? { day: i, blockId: el.dataset.id }
-                  : { day: i, start: clamp(snap(contentY(e.clientY) / pxPerMin - 30, SNAP), 0, 23 * 60) };
-                setDropAt((cur) => (cur && cur.day === next.day && cur.blockId === next.blockId && cur.start === next.start ? cur : next));
-              }}
+              onDragEnter={(e) => dragOver(e, i)}
+              onDragOver={(e) => dragOver(e, i)}
               onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(null);
+                // the next column has been entered by now: leave its spot alone
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt((cur) => (cur?.day === i ? null : cur));
               }}
               onDrop={(e) => {
                 const id = e.dataTransfer.getData(TASK_MIME);
-                const at = dropAt;
                 setDropAt(null);
                 document.body.classList.remove("dragging-task");
-                const task = tasks[id];
-                if (!task || !at || at.day !== i) return;
+                if (!tasks[id]) return;
                 e.preventDefault();
-                if (at.blockId) {
-                  onChange({ [day.key]: day.blocks.map((b) => b.id !== at.blockId || b.taskIds?.includes(id) ? b
-                    : { ...b, taskIds: [...(b.taskIds ?? []), id] }) });
-                } else {
-                  const start = at.start ?? 9 * 60;
-                  const nb: Block = { id: newId(), title: task.title, start, end: Math.min(24 * 60, start + 60),
-                    color: pickColor(day.blocks, palette), taskIds: [id] };
-                  onChange({ [day.key]: insertBlock(day.blocks, nb, mode, DEFAULT_BOUNDS, walls(i)) });
-                }
+                setAsking({ ...dropSpot(e, i), key: day.key, task: id, x: e.clientX, y: e.clientY });
               }}>
               {box && i >= box.a && i <= box.b && (
                 <div className="select-box-area" style={{ top: box.start * pxPerMin, height: (box.end - box.start) * pxPerMin }} />
@@ -557,9 +588,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   </div>
                 );
               })}
-              {dropAt?.day === i && dropAt.start !== undefined && (
-                <div className="drop-ghost" style={{ top: dropAt.start * pxPerMin, height: 60 * pxPerMin }}>
-                  + New block at {fmtTime(dropAt.start)}
+              {drop?.day === i && (
+                <div className={`drop-ghost${drop.blockId ? " on-block" : ""}`} style={{ top: drop.start * pxPerMin, height: 60 * pxPerMin }}>
+                  <span>{fmtTime(drop.start)}</span>
                 </div>
               )}
               {isToday && (
@@ -602,7 +633,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const visible = checks.length > room ? checks.slice(0, Math.max(0, room - 1)) : checks;
                 return (
                   <div key={b.id} data-id={b.id}
-                    className={`block${active ? " active" : ""}${selected?.has(b.id) ? " selected" : ""}${h < 34 ? " tiny" : ""}${h < 24 ? " mini" : ""}${dropAt?.blockId === b.id ? " drop-target" : ""}`}
+                    className={`block${active ? " active" : ""}${selected?.has(b.id) ? " selected" : ""}${h < 34 ? " tiny" : ""}${h < 24 ? " mini" : ""}${drop?.blockId === b.id ? " drop-target" : ""}`}
                     style={{
                       ...colorVars(b.color, palette),
                       top: b.start * pxPerMin,
@@ -649,6 +680,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           );
         })}
       </div>
+      {asked && (
+        <DropMenu title={tasks[asked.task].title} x={asked.x} y={asked.y} choices={dropChoices(asked)} onClose={() => setAsking(null)} />
+      )}
     </div>
   );
 }

@@ -384,7 +384,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
         )}
 
         <div className="task-list" ref={listRef}>
-          {canDrag && open.length > 0 && <p className="hint drag-hint">Drag a task onto a block, or onto empty time to plan it.</p>}
+          {canDrag && open.length > 0 && <p className="hint drag-hint">Drag a task onto the plan to set its time or make a block for it.</p>}
           {searching && (
             <p className="hint search-summary" aria-live="polite">
               {!q ? "Finds words in titles, descriptions, #tags, subtasks and links, across all your tasks."
