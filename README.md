@@ -157,8 +157,10 @@ Where they come from:
   3 days after you last did).
 - **Priority**: type `!1` (high), `!2` (medium) or `!3` (low), or use the ⚑ button.
   The checkbox shows it in red, orange or blue, and higher priority sorts first.
-- **Side by side**, drag a task onto a block to add it to that block, or onto empty
-  time to make a 1-hour block for it (neighbours move like in your drag mode).
+- **Side by side**, drag a task onto the plan and pick what to do: change the task's
+  due date and time to where you dropped it, or create a 1-hour block for it (neighbours
+  move like in your drag mode). Dropped on a block, you can also add it to that block.
+  Esc or a click elsewhere leaves everything as it was.
 - A block can have tasks, but doesn't have to: in the block's editor, type to find
   an open task or press Enter to make a new one. Tick them off right on the block
   (it shows *done/total* next to the time). The task list shows where each task is
