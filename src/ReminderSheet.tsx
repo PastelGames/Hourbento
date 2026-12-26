@@ -74,7 +74,7 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
           <span>
             <strong>Reminders on this device</strong>
             <small>
-              {isMobileApp() ? "Scheduled ahead, so they come even when the app is closed. Open it at least once a week to keep them coming."
+              {isMobileApp() ? "Scheduled ahead, so they come even when the app is closed. Open it every day or two to keep them all coming."
                 : isTauri() ? "They come while Hourbento is open. Minimised is fine."
                 : "They come while this tab is open."}
             </small>

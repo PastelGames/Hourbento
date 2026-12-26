@@ -85,7 +85,8 @@ settings, so your phone can remind you and your PC can stay quiet). Choose when:
 
 - **Time blocks**: when they start, or 5–60 minutes before. A block that carries on
   straight from one with the same name doesn't remind again.
-- **Tasks with a due time**: at the due time or before.
+- **Tasks with a due time**: at the due time or before. One you haven't ticked off
+  reminds you again at that time every day until you do.
 - **Calendar events**: off at first, since calendar apps usually remind you already.
 - **Morning list**: what's due today (and overdue) at 6–10am.
 
@@ -243,6 +244,8 @@ shuts it down.
 which builds Windows, macOS, iOS and Android apps from the same frontend.
 Bundle id: `games.pastelpink.dayplanner` (in `src-tauri/tauri.conf.json`).
 Icons are generated from `app-icon.svg`: after editing it, run `npx tauri icon app-icon.svg`.
+iOS rounds the corners itself, so its set (`src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset`)
+is made from a copy without the `rx` on the background: `npx tauri icon <copy> -o <folder>`, then copy `<folder>/ios`.
 
 ### Prerequisites
 

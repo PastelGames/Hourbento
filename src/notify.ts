@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
 import { isIOS, isTauri } from "./platform";
-import { DEFAULT_PREFS, due, iosScheduleDate, numericId, upcoming, type Reminder, type ReminderPrefs, type TimedEvent } from "./reminders";
+import { DEFAULT_PREFS, due, fit, iosScheduleDate, numericId, upcoming, type Reminder, type ReminderPrefs, type TimedEvent } from "./reminders";
 import type { Task } from "./tasks";
 
 const PREFS_KEY = "planner:notify";
@@ -65,7 +65,7 @@ async function schedule(list: Reminder[]) {
   const { invoke } = await import("@tauri-apps/api/core");
   const before: number[] = JSON.parse(localStorage.getItem(SCHEDULED_KEY) ?? "[]");
   // iOS keeps at most 64 pending; leave room
-  const next = list.filter((r) => r.at > Date.now()).slice(0, 60);
+  const next = fit(list.filter((r) => r.at > Date.now()), 60);
   const ids = next.map((r) => numericId(r.id));
   // the same id replaces itself, so only take back the ones that are gone
   const gone = before.filter((id) => !ids.includes(id));
