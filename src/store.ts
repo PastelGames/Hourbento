@@ -33,11 +33,12 @@ export function useBlockStore() {
     for (const [k, v] of Object.entries(updates)) db.write(k, v);
     setCache((c) => ({ ...c, ...updates }));
   }, []);
-  // Another device changed some days: re-read them.
+  // Days changed outside setDays (another device, undo): re-read them.
   useEffect(
     () =>
-      db.subscribe((keys, fromRemote) => {
-        if (!fromRemote) return;
+      db.subscribe((all) => {
+        const keys = all.filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k));
+        if (!keys.length) return;
         setCache((c) => {
           const next = { ...c };
           for (const k of keys) next[k] = load(k);

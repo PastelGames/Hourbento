@@ -36,9 +36,17 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
 
+  const [error, setError] = useState("");
   const turnOn = async (on: boolean) => {
+    setError("");
     if (!on) return onChange({ ...prefs, on: false });
-    const p = await askPermission();
+    let p: Permission;
+    try {
+      p = await askPermission();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
     setPerm(p);
     if (p !== "granted") return;
     const next = { ...prefs, on: true };
@@ -80,6 +88,7 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
             {isTauri() ? "your system's notification settings" : "the browser's site settings (the icon left of the address)"}, then try again.
           </p>
         )}
+        {error && <p className="hint remind-warn">Couldn't turn reminders on: {error}</p>}
         {perm === "unsupported" && <p className="hint remind-warn">This browser can't show notifications.</p>}
 
         <fieldset className="remind-opts" disabled={!prefs.on}>

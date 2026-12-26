@@ -39,6 +39,9 @@
     ],
     "android": {
       "debugApplicationIdSuffix": ".debug"
+    },
+    "iOS": {
+      "developmentTeam": "3SF336B28V"
     }
   }
 }

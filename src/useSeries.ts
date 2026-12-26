@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
 import { adoptWeek, emptyState, plan, plusDays, unlinked, type Regen, type RepeatRule, type Series, type SeriesState } from "./series";
+import { silently } from "./undo";
 import { addDays, dateKey, newId, startOfWeek, type DayUpdates } from "./store";
 
 const KEY = "series";
@@ -45,11 +46,13 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     setState(r.state);
   }, [setDays]);
 
-  useEffect(() => { run(); }, [run, enabled, viewUntil]);
+  // filling days in by itself is not something to undo
+  const fill = useCallback(() => silently(() => run()), [run]);
+  useEffect(() => { fill(); }, [fill, enabled, viewUntil]);
 
   useEffect(() => {
     let t = 0;
-    const later = () => { window.clearTimeout(t); t = window.setTimeout(() => run(), 50); };
+    const later = () => { window.clearTimeout(t); t = window.setTimeout(fill, 50); };
     const unsub = db.subscribe((keys) => {
       if (keys.some((k) => k === KEY || k.startsWith("tpl-"))) later();
     });
@@ -57,7 +60,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     document.addEventListener("visibilitychange", wake);
     const hourly = window.setInterval(later, 3_600_000); // a new day comes into range
     return () => { unsub(); document.removeEventListener("visibilitychange", wake); window.clearInterval(hourly); window.clearTimeout(t); };
-  }, [run]);
+  }, [fill]);
 
   const current = () => read() ?? emptyState();
   const putBlock = (key: string, b: Block) => setDays({ [key]: day(key).map((x) => (x.id === b.id ? b : x)) });

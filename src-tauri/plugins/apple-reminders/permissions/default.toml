@@ -1,0 +1,3 @@
+[default]
+description = "Read open reminders for the task import"
+permissions = ["allow-fetch-open"]

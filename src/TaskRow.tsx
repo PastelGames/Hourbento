@@ -58,7 +58,7 @@ export function TaskRow({ task, onToggle, children, sub, onTitleClick, draggable
   if (select) draggable = false;
   const titleClick = select ? () => select.onToggle() : onTitleClick;
   return (
-    <div className={`task-row${task.done ? " done" : ""}${draggable ? " draggable" : ""}${select ? " selecting" : ""}${select?.on ? " selected" : ""}`}
+    <div data-task={task.id} className={`task-row${task.done ? " done" : ""}${draggable ? " draggable" : ""}${select ? " selecting" : ""}${select?.on ? " selected" : ""}`}
       draggable={draggable}
       onClick={select ? (e) => { if (!(e.target as HTMLElement).closest("button, a, input")) select.onToggle(); } : undefined}
       onDragStart={draggable ? (e) => {

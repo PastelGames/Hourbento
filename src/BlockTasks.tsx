@@ -6,10 +6,12 @@ type Props = {
   api: TaskApi;
   taskIds: string[];
   onChange: (ids: string[]) => void;
+  /** Show a task in the tasks view. */
+  onOpenTask?: (id: string) => void;
 };
 
 /** The Tasks section of the block editor. */
-export function BlockTasks({ api, taskIds, onChange }: Props) {
+export function BlockTasks({ api, taskIds, onChange, onOpenTask }: Props) {
   const [q, setQ] = useState("");
   const attached = taskIds.map((id) => api.tasks[id]).filter((t): t is Task => !!t);
 
@@ -35,7 +37,8 @@ export function BlockTasks({ api, taskIds, onChange }: Props) {
     <div className="block-tasks">
       <div className="block-tasks-head">Tasks</div>
       {attached.map((t) => (
-        <TaskRow key={t.id} task={t} onToggle={() => api.toggle(t.id)}>
+        <TaskRow key={t.id} task={t} onToggle={() => api.toggle(t.id)}
+          onTitleClick={onOpenTask && (() => onOpenTask(t.id))}>
           <button type="button" className="task-x" aria-label={`Take "${t.title}" off this block`}
             title="Take off this block (keeps the task)" onClick={() => onChange(taskIds.filter((x) => x !== t.id))}>
             ✕

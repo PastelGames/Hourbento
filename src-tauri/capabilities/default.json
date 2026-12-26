@@ -33,6 +33,7 @@
         }
       ]
     },
-    "notification:default"
+    "notification:default",
+    "apple-reminders:default"
   ]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, dueLabel, nextDue, parseTask, repeatLabel, taskText, type Task } from "./tasks";
+import { allTags, byDue, dueLabel, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, taskText, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -85,5 +85,66 @@ describe("repeating", () => {
     expect(repeatLabel({ every: 3, unit: "day" })).toBe("Every 3 days");
     expect(repeatLabel({ every: 3, unit: "day", from: "done" })).toBe("3 days after done");
     expect(repeatLabel({ every: 1, unit: "week", from: "done" })).toBe("1 week after done");
+  });
+});
+describe("splitPasted", () => {
+  it("makes one task per line, without list markers or numbering", () => {
+    expect(splitPasted("1. Preheat the oven\n2) Mix the flour\n\n• Add eggs\n- [ ] Bake 20 min\nStep 5: Let it cool\n☐ Eat")).toEqual([
+      "Preheat the oven", "Mix the flour", "Add eggs", "Bake 20 min", "Let it cool", "Eat",
+    ]);
+  });
+
+  it("keeps a line's own numbers, tags and priority", () => {
+    expect(splitPasted("Buy 2 kg flour #shop !1\n3 eggs")).toEqual(["Buy 2 kg flour #shop !1", "3 eggs"]);
+  });
+
+  it("skips blank and decoration-only lines, and handles Windows line breaks", () => {
+    expect(splitPasted("  Clean up  \r\n----\r\n•\r\n   \r\nDone  ")).toEqual(["Clean up", "Done"]);
+  });
+
+  it("gives one line back for single-line text", () => {
+    expect(splitPasted("Just one thing")).toEqual(["Just one thing"]);
+  });
+
+  it("strips a lettered list marker but not a word", () => {
+    expect(splitPasted("a. First\nb) Second\nA great idea")).toEqual(["First", "Second", "A great idea"]);
+  });
+});
+
+describe("pastDayLabel", () => {
+  const now = new Date(2026, 11, 21, 9); // Mon 21 Dec
+  it("says yesterday, the weekday within the past week, or the date", () => {
+    expect(pastDayLabel("2026-12-20", now)).toBe("Yesterday");
+    expect(pastDayLabel("2026-12-19", now)).toBe(new Date(2026, 11, 19).toLocaleDateString(undefined, { weekday: "short" }));
+    expect(pastDayLabel("2026-12-03", now)).toBe(new Date(2026, 11, 3).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+    expect(pastDayLabel("2025-12-03", now)).toContain("2025");
+  });
+});
+
+describe("searchTasks", () => {
+  const t = (id: string, extra: Partial<Task>): Task => ({ id, title: id, done: false, tags: [], created: 0, ...extra });
+  const list = [
+    t("a", { title: "Buy oat milk", tags: ["shop"] }),
+    t("b", { title: "Email Sam", notes: "about the café invoice", tags: ["work"] }),
+    t("c", { title: "Trip", subtasks: [{ id: "s", title: "Pack passport", done: false }] }),
+    t("d", { title: "Read article", url: "https://example.com/milk-facts", done: true }),
+  ];
+  const ids = (q: string) => searchTasks(list, q).map((x) => x.id);
+
+  it("matches title, description, tags, subtasks and link, ignoring case and accents", () => {
+    expect(ids("MILK")).toEqual(["a", "d"]);
+    expect(ids("cafe")).toEqual(["b"]);
+    expect(ids("#work")).toEqual(["b"]);
+    expect(ids("passport")).toEqual(["c"]);
+  });
+
+  it("needs every word, in any order and field", () => {
+    expect(ids("milk #shop")).toEqual(["a"]);
+    expect(ids("sam invoice")).toEqual(["b"]);
+    expect(ids("milk passport")).toEqual([]);
+  });
+
+  it("finds nothing for an empty search", () => {
+    expect(ids("   ")).toEqual([]);
   });
 });

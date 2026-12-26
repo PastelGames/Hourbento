@@ -30,6 +30,8 @@ export type Task = {
   subtasks?: Subtask[];
   /** The next task this one made when it was ticked off (so un-ticking can undo it). */
   spawned?: string;
+  /** Where it was imported from, e.g. "apple:<reminder id>", so importing again skips it. */
+  source?: string;
   /** Deleted tasks stay as a marker so the deletion syncs. */
   deleted?: true;
 };
@@ -65,6 +67,26 @@ export function parseTask(text: string): { title: string; tags: string[]; priori
   return priority ? { title, tags, priority } : { title, tags };
 }
 
+// A list marker at the start of a pasted line: "•", "-", "1.", "2)", "a.", "Step 3:", "[ ]", "☐"…
+const MARKER = /^(?:[-–—•◦▪▫●○■□*+>·✓✔☐☑☒]|\[[ xX]?\]|(?:step|schritt|étape|paso)\s*\d+[.:)\-–]?|\(?\d{1,3}[.):\]]|\(?[a-zA-Z][.)](?=\s))\s*/iu;
+
+/**
+ * Pasted text as one task per line: list markers and numbering dropped, blank
+ * lines and lines with no letters or digits skipped. Fewer than two means
+ * "just paste it into the field as usual".
+ */
+export function splitPasted(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\r\n|\r|\n|\u2028|\u2029/)) {
+    let line = raw.trim();
+    // "1. • Do it" or "- [ ] Do it": strip markers one after another
+    for (let i = 0; i < 3 && MARKER.test(line); i++) line = line.replace(MARKER, "").trim();
+    line = line.replace(/\s+/g, " ");
+    if (/[\p{L}\p{N}]/u.test(line)) out.push(line);
+  }
+  return out;
+}
+
 /** Back to editable text: "Email Sam #work #quick" (priority has its own buttons). */
 export const taskText = (t: Pick<Task, "title" | "tags">) => [t.title, ...t.tags.map((g) => `#${g}`)].join(" ").trim();
 
@@ -94,10 +116,10 @@ export function useTasks() {
   const put = useCallback((t: Task) => db.write(taskKey(t.id), t), []);
 
   const add = useCallback(
-    (text: string, extraTags: string[] = [], due?: string, prio?: Priority): Task | null => {
+    (text: string, extraTags: string[] = [], due?: string, prio?: Priority, created = Date.now()): Task | null => {
       const { title, tags, priority } = parseTask(text);
       if (!title) return null;
-      const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created: Date.now() };
+      const t: Task = { id: newId(), title, done: false, tags: [...new Set([...tags, ...extraTags])], created };
       if (due) t.due = due;
       if (priority ?? prio) t.priority = priority ?? prio;
       put(t);
@@ -235,6 +257,32 @@ export function dueLabel(due: string, now = new Date(), time?: number): { text: 
   if (time === undefined) return r;
   const late = r.tone === "today" && time < now.getHours() * 60 + now.getMinutes();
   return { text: `${r.text} ${fmtTime(time)}`, tone: late ? "overdue" : r.tone };
+}
+
+/** Lower case, without accents: "Café" and "cafe" match. */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Tasks matching a search: every word must appear somewhere in the title,
+ * description, tags, subtasks or link ("milk #shop" finds "Buy oat milk" tagged
+ * #shop). Empty search: none.
+ */
+export function searchTasks(tasks: Task[], query: string): Task[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return tasks.filter((t) => {
+    const hay = fold([t.title, t.notes ?? "", t.url ?? "", ...t.tags.map((g) => "#" + g), ...(t.subtasks ?? []).map((x) => x.title)].join("\n"));
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** Which earlier day a task was due, briefly: "Yesterday", "Sat" (this past week), "Dec 3". */
+export function pastDayLabel(due: string, now = new Date()): string {
+  const [y, m, d] = due.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  if (due === dateKey(addDays(now, -1))) return "Yesterday";
+  if (due >= dateKey(addDays(now, -6))) return date.toLocaleDateString(undefined, { weekday: "short" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(y === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 function dayLabel(due: string, now: Date): { text: string; tone: DueTone } {

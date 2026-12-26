@@ -27,6 +27,8 @@ type Props = {
   pomo?: { onFocus: (b: Block) => void; logged: boolean; onLog: (b: Block) => void; onUnlog: () => void };
   /** Save this block and add a copy of it right after. */
   onDuplicate?: (b: Block) => void;
+  /** Show one of its tasks in the tasks view (the block is saved first). */
+  onOpenTask?: (id: string) => void;
   onClose: () => void;
 };
 
@@ -36,7 +38,7 @@ const fromInput = (s: string) => {
   return h * 60 + m;
 };
 
-export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onClose, pomo }: Props) {
+export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onOpenTask, onClose, pomo }: Props) {
   const [draft, setDraft] = useState(block);
   const startRule = repeat?.kind === "series" ? repeat.rule : null;
   const [rule, setRule] = useState<RepeatRule | null>(startRule);
@@ -90,6 +92,7 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
           </label>
         </div>
         <BlockTasks api={tasks} taskIds={draft.taskIds ?? []}
+          onOpenTask={onOpenTask && ((id) => { save(); onOpenTask(id); })}
           onChange={(ids) => setDraft({ ...draft, taskIds: ids.length ? ids : undefined })} />
         <textarea className="notes-input" placeholder="Notes" rows={3}
           value={draft.notes ?? ""} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />

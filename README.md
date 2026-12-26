@@ -56,7 +56,10 @@ npm run build   # static build in dist/
   Earth) or make your own: *Copy* a built-in one or *New palette*, then tap a colour
   to change it, add up to 12, or remove some. Blocks that use a palette colour follow
   the palette when you switch; the rainbow swatch in a block's editor sets a custom
-  colour that stays put. Text on a block turns dark automatically on light colours.
+  colour that stays put. *Tasks on the plan* sets one colour for all task chips. Text on a block turns dark automatically on light colours.
+- **Undo**: Ctrl/Cmd+Z, or tap **Undo** (it shows for a few seconds after a change).
+  Shift+Ctrl/Cmd+Z or Ctrl+Y redoes. Covers blocks, tasks and repeats, until you
+  close the app; while you're typing it undoes text as usual.
 - **Modes** (top right):
   - **Push**: blocks in the way slide along, cascading.
   - **Shrink**: blocks in the way get shorter, then slide once they hit 15 min.
@@ -104,11 +107,13 @@ Where they come from:
   its text, tags, due date and priority.
 - **Due times**: tap a task to give it a time as well as a date. Timed tasks sort
   first on their day and turn overdue once the time passes.
-- **On the plan view**, due tasks show up on their day: with a time as a pill on a
-  dashed line at that time, without one in the all-day row. Open tasks from past
-  days collect on today, in red. Tick them off right there.
+- **On the plan view**, due tasks show up on their day: with a time as a half-hour
+  chip at that time, without one in the all-day row. Open tasks from past days
+  collect on today, with the day they were due. Tick them off right there.
   Two or more due at the same time (or on the same day without a time) collapse
   into "3 tasks due"; tap it to see and tick them.
+  Tap a task on the plan, or its name inside a block, to show it in the tasks
+  view with its subtasks open.
 - **Subtasks**: tap a task and use *+ Add a subtask*. The task shows ☑ 2/4; tap
   it to open the checklist under the task, tick items and add more there. A repeat
   or a copy gets the same subtasks, unticked.
@@ -220,6 +225,7 @@ shuts it down.
 - `src/pomodoro.ts`: pomodoro settings, breaks and stats (tested in
   `src/pomodoro.test.ts`); `src/usePomodoro.ts`: the timer; `src/PomodoroSheet.tsx`:
   the sheet. Synced as `pomodoro` and `pomo-<day>`
+- `src/undo.ts`: undo and redo (tested in `src/undo.test.ts`)
 - `src/palette.ts`: palettes and colour resolution (tested in `src/palette.test.ts`);
   `src/Palettes.tsx` and `src/ColorPicker.tsx` are the UI
 - `src/calendar.ts`: ICS fetching and parsing, recurring events (tested in `src/calendar.test.ts`)

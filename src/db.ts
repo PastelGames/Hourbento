@@ -44,8 +44,16 @@ export function read<T>(key: string, fallback: T): T {
   }
 }
 
+type WriteHook = (key: string, before: unknown, after: unknown) => void;
+let writeHook: WriteHook | null = null;
+let clearHook: (() => void) | null = null;
+/** For undo (see undo.ts): every change made here, with the value from before. */
+export const onWrite = (fn: WriteHook) => { writeHook = fn; };
+export const onClear = (fn: () => void) => { clearHook = fn; };
+
 /** A change made on this device. */
 export function write(key: string, value: unknown) {
+  writeHook?.(key, read<unknown>(key, null), value);
   localStorage.setItem(PREFIX + key, JSON.stringify(value));
   if (isSyncedKey(key)) {
     // Strictly increasing per key, even if the clock goes backwards.
@@ -110,6 +118,7 @@ export function clearSynced() {
   keys.forEach((k) => localStorage.removeItem(PREFIX + k));
   meta = {};
   saveMeta();
+  clearHook?.();
   emit(keys, true);
 }
 
