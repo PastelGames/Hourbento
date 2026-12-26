@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { parseTask, type Task, type TaskApi } from "./tasks";
+import { hasTag, parseTask, type Task, type TaskApi } from "./tasks";
 import { TagChip, TaskRow } from "./TaskRow";
 
 type Props = {
@@ -23,7 +23,7 @@ export function BlockTasks({ api, taskIds, onChange, onOpenTask }: Props) {
       ? []
       : Object.values(api.tasks)
           .filter((t) => !t.done && !taskIds.includes(t.id))
-          .filter((t) => (!needle || t.title.toLowerCase().includes(needle)) && tags.every((g) => t.tags.includes(g)))
+          .filter((t) => (!needle || t.title.toLowerCase().includes(needle)) && tags.every((g) => hasTag(t, g)))
           .sort((a, b) => b.created - a.created)
           .slice(0, 5);
 

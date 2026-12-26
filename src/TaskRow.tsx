@@ -1,26 +1,23 @@
-import type { MouseEvent, ReactNode } from "react";
+import { useContext, type MouseEvent, type ReactNode } from "react";
 import { colorVars, usePalette } from "./palette";
-import { PRIORITY_LABEL, type Priority, type Task } from "./tasks";
+import { PRIORITY_LABEL, tagColor, TagColorContext, type Priority, type Task } from "./tasks";
 
 /** Drag data type for a task dragged from the list onto the timeline. */
 export const TASK_MIME = "application/x-planner-task";
 
-/** A tag always gets the same palette colour. */
-function tagSlot(tag: string, n: number) {
-  let h = 0;
-  for (const c of tag) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return String(h % n);
-}
-
 export function TagChip({ tag, on, onClick }: { tag: string; on?: boolean; onClick?: () => void }) {
   const palette = usePalette();
-  const style = colorVars(tagSlot(tag, palette.colors.length), palette);
+  const colors = useContext(TagColorContext);
+  const cut = tag.lastIndexOf("/");
+  // the parent part is hidden where the tag is listed under its parent
+  const label = cut < 0 ? `#${tag}` : <><span className="tag-parent">#{tag.slice(0, cut)}</span>{tag.slice(cut)}</>;
+  const style = colorVars(tagColor(tag, colors, palette.colors.length), palette);
   return onClick ? (
     <button type="button" className={`tag-chip${on ? " on" : ""}`} style={style} aria-pressed={on} onClick={onClick}>
-      #{tag}
+      {label}
     </button>
   ) : (
-    <span className="tag-chip" style={style}>#{tag}</span>
+    <span className="tag-chip" style={style}>{label}</span>
   );
 }
 

@@ -12,6 +12,9 @@ group("conditions", () => {
   it("tags", () => {
     expect(test(t({ tags: ["work"] }), r("tag", "has", "work"), c)).toBe(true);
     expect(test(t({ tags: ["work"] }), r("tag", "not", "work"), c)).toBe(false);
+    expect(test(t({ tags: ["work/email"] }), r("tag", "has", "work"), c)).toBe(true);
+    expect(test(t({ tags: ["work/email"] }), r("tag", "not", "work"), c)).toBe(false);
+    expect(test(t({ tags: ["work"] }), r("tag", "has", "work/email"), c)).toBe(false);
     expect(test(t(), r("tag", "none"), c)).toBe(true);
     expect(test(t({ tags: ["a"] }), r("tag", "any"), c)).toBe(true);
   });

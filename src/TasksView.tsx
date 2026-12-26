@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import * as db from "./db";
 import { dateKey, fmtTime, startOfWeek } from "./store";
 import {
@@ -6,10 +6,12 @@ import {
   type Field, type Filter, type FilterApi, type Rule, type SortBy, type ValueKind,
 } from "./filters";
 import {
-  allTags, byDue, dueLabel, parseTask, scheduleIndex, searchTasks, splitPasted, taskText,
-  PRIORITY_LABEL, repeatLabel, UNIT_WORD, type PinApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
+  allTags, byDue, cleanTag, dueLabel, hasTag, inTag, parentTag, parseTask, scheduleIndex, searchTasks, splitPasted, tagColor, tagTree, taskText,
+  PRIORITY_LABEL, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
+import { ColorPicker } from "./ColorPicker";
+import { usePalette } from "./palette";
 import { canImportReminders, listTag } from "./appleReminders";
 import { ImportRemindersSheet } from "./ImportRemindersSheet";
 import { normalizeUrl, openUrl } from "./platform";
@@ -19,7 +21,7 @@ export type Scope = "all" | "today" | "upcoming";
 
 type Props = {
   api: TaskApi;
-  pins: PinApi;
+  pins: TagPrefsApi;
   filters: FilterApi;
   onOpenDay: (d: Date) => void;
   /** Rows can be dragged onto the time blocks (side by side). */
@@ -50,6 +52,8 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
   const [scope, setScope] = useState<Scope>("all");
   const [filter, setFilter] = useState<string[]>([]);
   const [showDone, setShowDone] = useState(false);
+  const palette = usePalette();
+  const [coloring, setColoring] = useState<string | null>(null); // the tag whose colour is being picked
   const [railOpen, setRailOpen] = useState(false); // narrow layouts: the full tag list
   const [importing, setImporting] = useState(false);
   // search: across all tasks, whatever list or filter is open
@@ -124,13 +128,16 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
     ? searchTasks(all, q)
     : active
     ? all.filter((t) => matches(t, active, ctx))
-    : all.filter((t) => inScope(t) && filter.every((g) => t.tags.includes(g)));
+    : all.filter((t) => inScope(t) && filter.every((g) => hasTag(t, g)));
   const open = matching.filter((t) => !t.done).sort(active ? sorter(active.sort) : byDue);
   // a filter for finished tasks shows them without opening "Done"
   const doneOpen = showDone || (!!active && wantsDone(active)) || (searching && !!q);
   const done = matching.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
 
-  const toggleTag = (g: string) => { leaveFilter(); stopSearch(); setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f, g])); };
+  const toggleTag = (g: string) => { leaveFilter(); stopSearch(); 
+    // a tag and one inside it: the one just picked replaces the other
+    setFilter((f) => (f.includes(g) ? f.filter((x) => x !== g) : [...f.filter((x) => !inTag(x, g) && !inTag(g, x)), g]));
+  };
   const pickScope = (s: Scope) => { setScope(s); setFilter([]); leaveFilter(); stopSearch(); };
 
   // Show a task tapped on the plan: go to the full list, then scroll to it and flash it.
@@ -168,7 +175,8 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
       });
     }
     for (const g of pinned) {
-      const ts = open.filter((t) => left.has(t) && t.tags.includes(g));
+      const ts = open.filter((t) => left.has(t) && hasTag(t, g)
+        && !pinned.some((p) => p !== g && inTag(p, g) && hasTag(t, p))); // a pinned subtag keeps its own
       ts.forEach((t) => left.delete(t));
       if (ts.length) sections.push({ key: g, head: <TagChip tag={g} />, tasks: ts });
     }
@@ -204,16 +212,18 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
 
   const title = searching ? "Search" : active ? active.name.trim() || "New filter" : SCOPES.find((s) => s.id === scope)!.label;
   // new tasks in a filter get its tags (and today, if it's about today), so they show up in it
-  const addTags = active ? (active.match === "all" ? active.rules.filter((r) => r.field === "tag" && r.op === "has" && r.value).map((r) => r.value!) : []) : filter;
+  const addTags = active ? (active.match === "all" ? active.rules.filter((r) => r.field === "tag" && r.op === "has" && cleanTag(r.value ?? "")).map((r) => cleanTag(r.value!)) : []) : filter;
   const addDue = active
     ? active.match === "all" && active.rules.some((r) => r.field === "due" && (r.op === "today" || r.op === "by-today")) ? today : undefined
     : scope === "today" ? today : undefined;
 
-  const tagItem = (g: string, isPinned: boolean) => (
-    <li key={g} className={`rail-item tag${filter.includes(g) ? " on" : ""}`}>
-      <button type="button" className="rail-main" aria-pressed={filter.includes(g)} onClick={() => toggleTag(g)}>
+  const tagItem = (g: string, isPinned: boolean, depth = 0) => (
+    <Fragment key={g}>
+    <li className={`rail-item tag${depth ? " sub" : ""}${filter.includes(g) ? " on" : ""}`}
+      style={{ "--depth": depth } as CSSProperties}>
+      <button type="button" className="rail-main" aria-pressed={filter.includes(g)} title={`#${g}`} onClick={() => toggleTag(g)}>
         <TagChip tag={g} />
-        <span className="rail-count">{openCount((t) => t.tags.includes(g)) || ""}</span>
+        <span className="rail-count">{openCount((t) => hasTag(t, g)) || ""}</span>
       </button>
       <span className="rail-actions">
         {isPinned && (
@@ -222,12 +232,23 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
             <button type="button" aria-label={`Move #${g} down`} title="Move down" onClick={() => pins.move(g, 1)}>↓</button>
           </>
         )}
+        <button type="button" className="pick-color" aria-expanded={coloring === g} aria-label={`Colour of #${g}`} title="Colour"
+          onClick={() => setColoring(coloring === g ? null : g)}>🎨</button>
         <button type="button" className={`pin${isPinned ? " on" : ""}`} aria-pressed={isPinned}
           aria-label={isPinned ? `Unpin #${g}` : `Pin #${g}`} title={isPinned ? "Unpin" : "Pin"} onClick={() => pins.toggle(g)}>
           📌
         </button>
       </span>
     </li>
+    {coloring === g && (
+      <li className="tag-color">
+        <ColorPicker value={tagColor(g, pins.colors, palette.colors.length)} onChange={(c) => pins.setColor(g, c)} />
+        <button type="button" className="btn ghost small" disabled={!Object.hasOwn(pins.colors, g)} onClick={() => pins.setColor(g)}>
+          {parentTag(g) ? `Same as #${parentTag(g)}` : "Automatic"}
+        </button>
+      </li>
+    )}
+    </Fragment>
   );
 
   const filterItem = (f: Filter, i: number, n: number) => (
@@ -297,12 +318,12 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
         {others.length > 0 && (
           <>
             <div className="rail-head">Tags</div>
-            <ul className="rail-list">{others.map((g) => tagItem(g, false))}</ul>
+            <ul className="rail-list">{tagTree(others).map(({ tag, depth }) => tagItem(tag, false, depth))}</ul>
           </>
         )}
         {tags.length > 0 && (
           <button type="button" className="rail-more" aria-expanded={railOpen} onClick={() => setRailOpen(!railOpen)}>
-            {railOpen ? "Done" : "📌 Pin tags"}
+            {railOpen ? "Done" : "📌 Edit tags"}
           </button>
         )}
       </nav>
@@ -542,7 +563,7 @@ function AddTask({ filter, defaultDue, onAdd }: {
   // pasting several lines (copied from a screenshot with Live Text, a recipe, an email…) adds one task each
   const [pasted, setPasted] = useState<string[] | null>(null);
   const [listName, setListName] = useState("");
-  const listTagName = listTag(listName.replace(/^#/, ""));
+  const listTagName = listName.split("/").map(listTag).filter(Boolean).join("/");
   const addPasted = () => {
     if (!pasted) return;
     const extra = listTagName ? [...filter, listTagName] : filter;
@@ -884,7 +905,7 @@ function BulkBar({ api, ids, allTags: tagList, onDone }: {
     return next;
   });
   const addTag = (raw: string) => {
-    const g = raw.replace(/^#/, "").trim().toLowerCase();
+    const g = cleanTag(raw.trim().replace(/^#/, ""));
     if (!/^[\p{L}\p{N}_-]+$/u.test(g)) return;
     api.updateMany(ids, (t) => (t.tags.includes(g) ? null : { ...t, tags: [...t.tags, g] }));
     setTag("");

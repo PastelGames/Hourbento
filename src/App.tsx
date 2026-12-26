@@ -13,7 +13,7 @@ import type { RepeatInfo } from "./Editor";
 import { useUndo } from "./undo";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
-import { usePinnedTags, useTasks } from "./tasks";
+import { TagColorContext, useTagPrefs, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
 import { useSavedFilters } from "./filters";
 import { unlinked } from "./series";
@@ -77,7 +77,7 @@ export default function App() {
   const closeAccount = useCallback(() => setShowAccount(false), []);
 
   const tasks = useTasks();
-  const pins = usePinnedTags();
+  const pins = useTagPrefs();
   const savedFilters = useSavedFilters();
   const [panesPref, setPanes] = usePanes();
   const canSplit = useWide(960);
@@ -174,6 +174,7 @@ export default function App() {
 
   return (
     <PaletteContext.Provider value={palettes.active}>
+    <TagColorContext.Provider value={pins.colors}>
     <div className={`app${week || panes === "both" ? " wide" : ""} panes-${panes}`}>
       <header className="bar">
         <div className="brand">
@@ -309,6 +310,7 @@ export default function App() {
       {showRemind && <Reminders prefs={remindPrefs} onChange={setRemindPrefs} upcoming={upcomingReminders} onClose={closeRemind} />}
       {showAccount && <Account account={account} onClose={closeAccount} />}
     </div>
+    </TagColorContext.Provider>
     </PaletteContext.Provider>
   );
 }

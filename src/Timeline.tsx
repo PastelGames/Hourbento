@@ -4,6 +4,8 @@ import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
 import { blockTasks, byDue, pastDayLabel, type Task } from "./tasks";
+import { useAxisScroll } from "./axisScroll";
+import { useHourZoom } from "./hourZoom";
 import { Check, TASK_MIME } from "./TaskRow";
 import { TaskChip } from "./TaskChip";
 import { DueGroup } from "./DueGroup";
@@ -11,8 +13,6 @@ import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
 
-const HOUR_PX = 64;
-const PX_PER_MIN = HOUR_PX / 60;
 const SNAP = 15;
 const TASK_MIN = 30; // a due task is drawn as half an hour, like Google Calendar
 const LONG_PRESS_MS = 280;
@@ -113,6 +113,18 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const [box, setBox] = useState<{ a: number; b: number; start: number; end: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
   const palette = usePalette();
+  const { hourPx, zooming } = useHourZoom(scrollRef, () => {
+    const d = drag.current;
+    if (d?.armed && d.moved) return false;
+    // the first finger may have started pressing on something: it was a pinch
+    clearTimeout(d?.timer);
+    drag.current = null;
+    setActiveId(null);
+    setPreview(null);
+    setBox(null);
+    return true;
+  });
+  const pxPerMin = hourPx / 60;
 
   const todayKey = dateKey(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -129,9 +141,11 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const hasToday = days.some((d) => d.key === todayKey);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = Math.max(0, ((hasToday ? nowMin : 9 * 60) - 60) * PX_PER_MIN);
+    if (el) el.scrollTop = Math.max(0, ((hasToday ? nowMin : 9 * 60) - 60) * pxPerMin);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasToday, week]);
+
+  useAxisScroll(scrollRef, week, () => !!drag.current?.armed);
 
   // Every column shares one vertical scale, so the first one gives the offset.
   const contentY = (clientY: number) => clientY - colRefs.current[0]!.getBoundingClientRect().top;
@@ -162,8 +176,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     if (Math.hypot(d.lastClientX - d.startX, d.lastClientY - d.startClientY) > 3) d.moved = true;
 
     if (d.kind === "create") {
-      const a = snap(d.startContentY / PX_PER_MIN, SNAP);
-      const b = snap(y / PX_PER_MIN, SNAP);
+      const a = snap(d.startContentY / pxPerMin, SNAP);
+      const b = snap(y / pxPerMin, SNAP);
       const start = clamp(Math.min(a, b), 0, 24 * 60 - SNAP);
       const end = clamp(Math.max(a, b, start + SNAP), SNAP, 24 * 60);
       const draft: Block = { id: d.id, title: "", start, end, color: pickColor(origin.blocks, palette) };
@@ -173,8 +187,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
 
     if (d.kind === "select") {
       if (!d.moved) return;
-      const from = clamp(d.startContentY / PX_PER_MIN, 0, 24 * 60);
-      const to = clamp(y / PX_PER_MIN, 0, 24 * 60);
+      const from = clamp(d.startContentY / pxPerMin, 0, 24 * 60);
+      const to = clamp(y / pxPerMin, 0, 24 * 60);
       const col = columnAt(d.lastClientX);
       const r = { a: Math.min(d.day, col), b: Math.max(d.day, col), start: Math.min(from, to), end: Math.max(from, to) };
       setBox(r);
@@ -183,7 +197,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       return;
     }
 
-    const delta = snap((y - d.startContentY) / PX_PER_MIN, SNAP);
+    const delta = snap((y - d.startContentY) / pxPerMin, SNAP);
     const m = effectiveMode(d);
     if (d.kind === "move") d.cur = columnAt(d.lastClientX);
 
@@ -228,6 +242,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           if (d.lastClientX < r.left + EDGE + 56) vx = -Math.ceil((r.left + EDGE + 56 - d.lastClientX) / 6);
           else if (d.lastClientX > r.right - EDGE) vx = Math.ceil((d.lastClientX - (r.right - EDGE)) / 6);
         }
+        // one direction at a time here too: the edge it's furthest into
+        if (Math.abs(vx) > Math.abs(vy)) vy = 0;
+        else vx = 0;
         const before = [el.scrollTop, el.scrollLeft];
         if (vy) el.scrollTop += vy;
         if (vx) el.scrollLeft += vx;
@@ -342,7 +359,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
         let next = preview ?? { [origin.key]: origin.blocks };
         if (!d.moved) {
           // a click: make a one-hour block at that slot
-          const start = clamp(Math.floor(d.startContentY / PX_PER_MIN / 30) * 30, 0, 23 * 60);
+          const start = clamp(Math.floor(d.startContentY / pxPerMin / 30) * 30, 0, 23 * 60);
           const b: Block = { id: d.id, title: "", start, end: start + 60, color: pickColor(origin.blocks, palette) };
           next = { [origin.key]: [...origin.blocks, b] };
         }
@@ -414,8 +431,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const showHead = week || anyAllDay;
 
   return (
-    <div className={`scroll${week ? " week" : ""}`} ref={scrollRef}>
-      <div className="tgrid" style={{ "--cols": days.length } as React.CSSProperties}>
+    <div className={`scroll${week ? " week" : ""}${zooming ? " zooming" : ""}`} ref={scrollRef}>
+      <div className="tgrid" style={{ "--cols": days.length, "--hour": `${hourPx}px` } as React.CSSProperties}>
         {showHead && (
           <>
             <div className="corner">{anyAllDay && <span className="allday-label">all day</span>}</div>
@@ -458,9 +475,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           </>
         )}
 
-        <div className="gutter" style={{ height: 24 * HOUR_PX }}>
+        <div className="gutter" style={{ height: 24 * hourPx }}>
           {Array.from({ length: 23 }, (_, i) => (
-            <span key={i} className="hour-label" style={{ top: (i + 1) * HOUR_PX }}>
+            <span key={i} className="hour-label" style={{ top: (i + 1) * hourPx }}>
               {fmtTime((i + 1) * 60).replace(":00", "")}
             </span>
           ))}
@@ -476,7 +493,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           });
           const markLanes = lanes(marks);
           return (
-            <div key={day.key} className={`col${isToday ? " is-today" : ""}`} style={{ height: 24 * HOUR_PX }}
+            <div key={day.key} className={`col${isToday ? " is-today" : ""}`} style={{ height: 24 * hourPx }}
               ref={(el) => { colRefs.current[i] = el; }}
               onPointerDown={(e) => begin(e, "create", i, newId())}
               onDragOver={(e) => {
@@ -486,7 +503,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const el = (e.target as HTMLElement).closest<HTMLElement>(".block");
                 const next = el?.dataset.id
                   ? { day: i, blockId: el.dataset.id }
-                  : { day: i, start: clamp(snap(contentY(e.clientY) / PX_PER_MIN - 30, SNAP), 0, 23 * 60) };
+                  : { day: i, start: clamp(snap(contentY(e.clientY) / pxPerMin - 30, SNAP), 0, 23 * 60) };
                 setDropAt((cur) => (cur && cur.day === next.day && cur.blockId === next.blockId && cur.start === next.start ? cur : next));
               }}
               onDragLeave={(e) => {
@@ -511,7 +528,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 }
               }}>
               {box && i >= box.a && i <= box.b && (
-                <div className="select-box-area" style={{ top: box.start * PX_PER_MIN, height: (box.end - box.start) * PX_PER_MIN }} />
+                <div className="select-box-area" style={{ top: box.start * pxPerMin, height: (box.end - box.start) * pxPerMin }} />
               )}
               {marks.map(({ id, start, time, ts }) => {
                 const l = markLanes.get(id)!;
@@ -526,8 +543,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 return (
                   <div key={id} className="due-mark"
                     style={{
-                      top: start * PX_PER_MIN,
-                      height: TASK_MIN * PX_PER_MIN,
+                      top: start * pxPerMin,
+                      height: TASK_MIN * pxPerMin,
                       left: `calc(${left + l.lane * w}% - ${(gap * l.lane) / l.of}px)`,
                       width: `calc(${w}% - ${gap / l.of}px)`,
                     }}>
@@ -541,23 +558,23 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 );
               })}
               {dropAt?.day === i && dropAt.start !== undefined && (
-                <div className="drop-ghost" style={{ top: dropAt.start * PX_PER_MIN, height: 60 * PX_PER_MIN }}>
+                <div className="drop-ghost" style={{ top: dropAt.start * pxPerMin, height: 60 * pxPerMin }}>
                   + New block at {fmtTime(dropAt.start)}
                 </div>
               )}
               {isToday && (
-                <div className="now" style={{ top: nowMin * PX_PER_MIN }}>
+                <div className="now" style={{ top: nowMin * pxPerMin }}>
                   <span className="now-dot" />
                 </div>
               )}
               {timed[i].map(({ ev, id, start, end }) => {
                 const l = layout.get(id) ?? { lane: 0, of: 1 };
-                const h = (end - start) * PX_PER_MIN;
+                const h = (end - start) * pxPerMin;
                 return (
                   <div key={id} className={`event${h < 34 ? " tiny" : ""}`}
                     style={{
                       ...colorVars(ev.color, palette),
-                      top: start * PX_PER_MIN,
+                      top: start * pxPerMin,
                       height: h,
                       left: `${(l.lane / l.of) * 100}%`,
                       width: `calc(${100 / l.of}% - 4px)`,
@@ -576,7 +593,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
               })}
               {shown.map((b) => {
                 const l = layout.get(b.id) ?? { lane: 0, of: 1 };
-                const h = (b.end - b.start) * PX_PER_MIN;
+                const h = (b.end - b.start) * pxPerMin;
                 const active = b.id === activeId || (!!preview && !!drag.current?.group?.has(b.id));
                 const checks = blockTasks(b, tasks);
                 const doneCount = checks.filter((t) => t.done).length;
@@ -585,10 +602,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const visible = checks.length > room ? checks.slice(0, Math.max(0, room - 1)) : checks;
                 return (
                   <div key={b.id} data-id={b.id}
-                    className={`block${active ? " active" : ""}${selected?.has(b.id) ? " selected" : ""}${h < 34 ? " tiny" : ""}${dropAt?.blockId === b.id ? " drop-target" : ""}`}
+                    className={`block${active ? " active" : ""}${selected?.has(b.id) ? " selected" : ""}${h < 34 ? " tiny" : ""}${h < 24 ? " mini" : ""}${dropAt?.blockId === b.id ? " drop-target" : ""}`}
                     style={{
                       ...colorVars(b.color, palette),
-                      top: b.start * PX_PER_MIN,
+                      top: b.start * pxPerMin,
                       height: h,
                       left: `${(l.lane / l.of) * 100}%`,
                       width: `calc(${100 / l.of}% - 4px)`,
