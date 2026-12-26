@@ -24,8 +24,11 @@ export const parseInterval = (v?: string) => {
 
 export type Rule = { id: string; field: Field; op: string; value?: string };
 export type SortBy = "due" | "priority" | "created" | "title";
+export type Order = { sort: SortBy; then?: SortBy };
 export type Filter = {
   id: string; name: string; match: "all" | "any"; rules: Rule[]; sort: SortBy;
+  /** How tasks that tie on `sort` are ordered (see thenOptions). */
+  then?: SortBy;
   /** Shown with the pinned tags, and as its own section in All tasks. */
   pinned?: boolean;
 };
@@ -87,6 +90,19 @@ export const SORTS: { id: SortBy; label: string }[] = [
   { id: "due", label: "Due date" }, { id: "priority", label: "Priority" },
   { id: "created", label: "Newest first" }, { id: "title", label: "A–Z" },
 ];
+
+/** What "then by" can be. No id: what happens without one. Newest and A–Z hardly ever tie, so they have none. */
+export function thenOptions(sort: SortBy): { id?: SortBy; label: string }[] {
+  if (sort === "due") return [{ label: "Due time" }, ...SORTS.filter((x) => x.id !== "due")];
+  if (sort === "priority") return [{ label: "Due date" }, ...SORTS.filter((x) => x.id !== "priority" && x.id !== "due")];
+  return [];
+}
+
+/** "Due date", "Due date, priority" */
+export function orderLabel({ sort, then }: Order): string {
+  const name = (s: SortBy) => SORTS.find((x) => x.id === s)!.label;
+  return then ? `${name(sort)}, ${name(then).toLowerCase().replace("a–z", "A–Z")}` : name(sort);
+}
 
 export const fieldOf = (f: Field) => FIELDS.find((x) => x.id === f)!;
 export const opOf = (r: Pick<Rule, "field" | "op">) => fieldOf(r.field).ops.find((o) => o.id === r.op) ?? fieldOf(r.field).ops[0];
@@ -208,13 +224,34 @@ export function matches(t: Task, f: Pick<Filter, "match" | "rules">, c: MatchCon
 export const wantsDone = (f: Pick<Filter, "rules">) =>
   f.rules.some((r) => (r.field === "status" && r.op === "done") || r.field === "completed");
 
-export function sorter(by: SortBy): (a: Task, b: Task) => number {
+export function sorter(by: SortBy, then?: SortBy): (a: Task, b: Task) => number {
+  if (then && then !== by) {
+    const next = sorter(then);
+    // by day only: the time would otherwise come before `then`
+    if (by === "due") return (a, b) => (a.due === b.due ? next(a, b) : !a.due ? 1 : !b.due ? -1 : a.due < b.due ? -1 : 1);
+    if (by === "priority") return (a, b) => (a.priority ?? 4) - (b.priority ?? 4) || next(a, b);
+  }
   switch (by) {
     case "priority": return (a, b) => (a.priority ?? 4) - (b.priority ?? 4) || byDue(a, b);
     case "created": return (a, b) => b.created - a.created;
     case "title": return (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
     default: return byDue;
   }
+}
+
+const ORDER_KEY = "planner:task-sort";
+/** How the lists that aren't saved filters are sorted. Kept per device, as "due" or "due,priority". */
+export function useTaskSort() {
+  const [order, setState] = useState<Order>(() => {
+    const [a, b] = (localStorage.getItem(ORDER_KEY) ?? "").split(",");
+    const sort = SORTS.find((x) => x.id === a)?.id ?? "due";
+    return { sort, then: thenOptions(sort).find((x) => x.id === b)?.id };
+  });
+  const set = (o: Order) => {
+    setState(o);
+    localStorage.setItem(ORDER_KEY, o.then ? `${o.sort},${o.then}` : o.sort);
+  };
+  return [order, set] as const;
 }
 
 /** "#work", "due in the next 7 days", "priority at least High"… */

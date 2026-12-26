@@ -125,6 +125,23 @@ group("filters", () => {
     expect([...list].sort(sorter("title")).map((x) => x.id)).toEqual(["b", "a"]);
   });
 
+  it("sorts by due date, then priority, whatever the time", () => {
+    const list = [
+      t({ id: "none", priority: 1 }),
+      t({ id: "low-9am", due: "2026-12-21", dueTime: 540, priority: 3 }),
+      t({ id: "tomorrow", due: "2026-12-22", priority: 1 }),
+      t({ id: "high", due: "2026-12-21", priority: 1 }),
+    ];
+    const ids = (then?: "priority") => [...list].sort(sorter("due", then)).map((x) => x.id);
+    expect(ids("priority")).toEqual(["high", "low-9am", "tomorrow", "none"]);
+    expect(ids()).toEqual(["low-9am", "high", "tomorrow", "none"]);
+  });
+
+  it("sorts by priority, then title", () => {
+    const list = [t({ id: "b", title: "b", priority: 1, due: "2026-12-21" }), t({ id: "c", title: "0" }), t({ id: "a", title: "a", priority: 1 })];
+    expect([...list].sort(sorter("priority", "title")).map((x) => x.id)).toEqual(["a", "b", "c"]);
+  });
+
   it("describes conditions in words", () => {
     expect(describe(r("tag", "has", "work"))).toBe("#work");
     expect(describe(r("tag", "not", "home"))).toBe("not #home");
