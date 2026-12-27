@@ -10,6 +10,7 @@ import { Check, TASK_MIME } from "./TaskRow";
 import { TaskChip } from "./TaskChip";
 import { DropMenu, type DropChoice } from "./DropMenu";
 import { DueGroup } from "./DueGroup";
+import { lanes, markSpot, type Span } from "./lanes";
 import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 
 export type { DayEvent };
@@ -69,34 +70,7 @@ type Props = {
 /** Where a dragged task is: the time under it, and the block if it's over one. */
 type DropSpot = { day: number; start: number; blockId?: string };
 
-type Span = { id: string; start: number; end: number };
 type Timed = Span & { ev: DayEvent };
-
-/** Side-by-side lanes for anything that overlaps (free-mode blocks, calendar events). */
-function lanes(items: Span[]) {
-  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
-  // from/to: the whole cluster of overlapping items this one is in
-  const out = new Map<string, { lane: number; of: number; from: number; to: number }>();
-  let cluster: Span[] = [];
-  let laneEnds: number[] = [];
-  let clusterEnd = -1;
-  const flush = () => {
-    for (const b of cluster) Object.assign(out.get(b.id)!, { of: laneEnds.length, from: cluster[0].start, to: clusterEnd });
-    cluster = [];
-    laneEnds = [];
-  };
-  for (const b of sorted) {
-    if (b.start >= clusterEnd) flush();
-    let lane = laneEnds.findIndex((e) => e <= b.start);
-    if (lane === -1) lane = laneEnds.push(0) - 1;
-    laneEnds[lane] = b.end;
-    out.set(b.id, { lane, of: 1, from: b.start, to: b.end });
-    cluster.push(b);
-    clusterEnd = Math.max(clusterEnd, b.end);
-  }
-  flush();
-  return out;
-}
 
 /** Timed calendar events as minute spans on one day, clipped at midnight. */
 export function timedFor(day: Day): Timed[] {
@@ -567,13 +541,18 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
               )}
               {marks.map(({ id, start, time, ts }) => {
                 const l = markLanes.get(id)!;
-                // over a block or event it takes the right side, so their titles stay readable
                 const under = [...shown, ...timed[i]].filter((b) => b.start < l.to && b.end > l.from);
                 const nearTop = (b: Span) => b.start + TITLE_PX / pxPerMin > l.from;
+                const spot = markSpot(under.map((b) => ({ ...layout.get(b.id)!, titled: nearTop(b) })));
+                // over a block or event it takes the right side, so their text stays readable;
                 // week columns are narrow: only leave that much room where there's a title to show
-                const left = !under.length ? 0 : !week ? 45 : under.some(nearTop) ? 30 : 12;
-                const linkBelow = shown.some((b) => b.url && b.start < l.to && b.end > l.from && nearTop(b));
-                const w = (100 - left) / l.of;
+                const inset = spot.on === "empty" ? 0 : !week ? 0.45 : spot.on === "title" ? 0.3 : 0.12;
+                const left = 100 * (spot.left + (spot.right - spot.left) * inset);
+                const linkBelow = shown.some((b) => {
+                  const at = layout.get(b.id)!;
+                  return b.url && under.includes(b) && nearTop(b) && at.lane / at.of < spot.right && (at.lane + 1) / at.of > spot.left;
+                });
+                const w = (100 * spot.right - left) / l.of;
                 const gap = linkBelow ? 34 : 4; // keep a block's link button reachable
                 return (
                   <div key={id} className="due-mark"
