@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, dueLabel, hasTag, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, type Task } from "./tasks";
+import { allTags, byDue, draftSubs, dueLabel, groupSubs, hasTag, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, undraftSubs, type Subtask, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -59,6 +59,38 @@ describe("tasks", () => {
   it("syncs task keys", () => {
     expect(isSyncedKey("task-abc123")).toBe(true);
     expect(isSyncedKey("task-")).toBe(false);
+  });
+});
+
+describe("subtask sections", () => {
+  const s = (id: string, section?: string): Subtask => ({ id, title: id, done: false, ...(section ? { section } : {}) });
+
+  it("lists loose subtasks first, then sections in the order they appear", () => {
+    const g = groupSubs([s("brush", "Bathroom"), s("bed", "Bedroom"), s("water"), s("skincare", "Bathroom")]);
+    expect(g.map((x) => [x.section, x.items.map((i) => i.id)])).toEqual([
+      [undefined, ["water"]], ["Bathroom", ["brush", "skincare"]], ["Bedroom", ["bed"]],
+    ]);
+    expect(groupSubs([])).toEqual([]);
+  });
+
+  it("comes back unchanged when nothing was edited", () => {
+    const subs = [s("water"), s("brush", "Bathroom"), s("bed", "Bedroom")];
+    expect(undraftSubs(draftSubs(subs))).toEqual(subs);
+  });
+
+  it("renames, moves, and drops empty sections and blank subtasks", () => {
+    const d = draftSubs([s("water"), s("brush", "Bathroom"), s("bed", "Bedroom")]);
+    d.sections[0].name = " Washroom ";
+    d.subs[0].section = d.sections[0].id;
+    d.subs[2].title = " ";
+    expect(undraftSubs(d)).toEqual([s("water", "Washroom"), s("brush", "Washroom")]);
+  });
+
+  it("joins sections given the same name and frees subtasks of one without a name", () => {
+    const d = draftSubs([s("a", "One"), s("b", "Two"), s("c", "Three")]);
+    d.sections[1].name = "";
+    d.sections[2].name = "One";
+    expect(undraftSubs(d)).toEqual([s("b"), s("a", "One"), s("c", "One")]);
   });
 });
 

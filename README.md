@@ -130,7 +130,9 @@ Where they come from:
   view with its subtasks open.
 - **Subtasks**: tap a task and use *+ Add a subtask*. The task shows ☑ 2/4; tap
   it to open the checklist under the task, tick items and add more there. A repeat
-  or a copy gets the same subtasks, unticked.
+  or a copy gets the same subtasks, unticked. *+ Add a section* groups them under
+  a name (Bathroom, Bedroom…); the menu next to a subtask moves it to another
+  section. Removing a section keeps its subtasks.
 - **Filters**: *＋ New filter* in the sidebar (or *+ Filter* on any list, which starts
   from what's on screen). Add conditions on any property: tag, due date (overdue,
   today, this week, the next N days, before/on/after a date…), due time, priority,
