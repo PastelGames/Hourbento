@@ -72,7 +72,8 @@ npm run build   # static build in dist/
   too in week view. On a phone, tap **Select**, tap the blocks, then hold and drag
   one. **Esc**, *Done* or a click on empty time ends it.
 - **Modes** (top right):
-  - **Push**: blocks in the way slide along, cascading.
+  - **Push**: blocks in the way slide along, cascading. Ones pushed past midnight move to
+    the start of the next day (whole, never split) and push that day's blocks along.
   - **Shrink**: blocks in the way get shorter, then slide once they hit 15 min.
   - **Free**: overlaps allowed.
   - While dragging on desktop: hold **Shift** for shrink, **Alt** for free. **Esc** cancels.

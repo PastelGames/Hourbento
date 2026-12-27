@@ -28,7 +28,13 @@ export type Mode = "push" | "shrink" | "free";
 export type EditKind = "move" | "resize-start" | "resize-end";
 export type Edit = { kind: EditKind; id: string; delta: number };
 
-export type Bounds = { min: number; dayStart: number; dayEnd: number };
+export type Bounds = {
+  min: number;
+  dayStart: number;
+  dayEnd: number;
+  /** Let pushed neighbours run past the end of the day (see acrossDays, which moves them on). */
+  spill?: boolean;
+};
 export const DEFAULT_BOUNDS: Bounds = { min: 15, dayStart: 0, dayEnd: 24 * 60 };
 
 /** A fixed span (e.g. a calendar event) that pushed blocks flow around. */
@@ -105,7 +111,7 @@ function tryEdit(snapshot: Block[], edit: Edit, mode: Mode, b: Bounds, fixed: Wa
 }
 
 const inBounds = (blocks: Block[], b: Bounds) =>
-  blocks.every((x) => x.start >= b.dayStart && x.end <= b.dayEnd) ? blocks : null;
+  blocks.every((x) => x.start >= b.dayStart && (b.spill || x.end <= b.dayEnd)) ? blocks : null;
 
 /** Push (or shrink) `list` downward so nothing starts before `cursor`, cascading. */
 function pushDown(out: Map<string, Block>, list: Block[], cursor: number, mode: Mode, b: Bounds, fixed: Wall[]) {
@@ -299,6 +305,54 @@ export function moveGroup(
     if (r) return r;
   }
   return days;
+}
+
+// ---------- pushing into the next day ----------
+
+/**
+ * Run an edit on consecutive `days`, moving neighbours it pushes past midnight
+ * to the start of the next day, where they push in turn. A block is never split
+ * over two days, and one that was shrunk on the way gets its length back.
+ * `held` blocks (the ones being dragged) don't give way. If the pushing would
+ * run past the last day given, the edit stops at the end of the day instead.
+ * `edit` returns all the days; ones that don't change come back as the same array.
+ */
+export function acrossDays(
+  days: Block[][],
+  held: ReadonlySet<string>,
+  mode: Mode,
+  fixed: Wall[][],
+  edit: (bounds: Bounds) => Block[][],
+): Block[][] {
+  if (mode === "free") return edit(DEFAULT_BOUNDS);
+  return carryOver(edit({ ...DEFAULT_BOUNDS, spill: true }), days, held, mode, fixed) ?? edit(DEFAULT_BOUNDS);
+}
+
+function carryOver(edited: Block[][], before: Block[][], held: ReadonlySet<string>, mode: Mode, fixed: Wall[][]): Block[][] | null {
+  const b = DEFAULT_BOUNDS;
+  const length = new Map(before.flat().map((x) => [x.id, x.end - x.start]));
+  const out = [...edited];
+  for (let i = 0; i < out.length; i++) {
+    const over = out[i].filter((x) => x.end > b.dayEnd).sort((p, q) => p.start - q.start || p.end - q.end);
+    if (!over.length) continue;
+    if (i + 1 === out.length) return null;
+    out[i] = out[i].filter((x) => x.end <= b.dayEnd);
+
+    const next = out[i + 1];
+    const walls = [...(fixed[i + 1] ?? []), ...next.filter((x) => held.has(x.id))].sort((p, q) => p.start - q.start || p.end - q.end);
+    let cursor = b.dayStart;
+    const arrivals = over.map((o) => {
+      const len = length.get(o.id) ?? o.end - o.start;
+      const start = fitDown(cursor, len, walls);
+      cursor = start + len;
+      return { ...o, start, end: cursor };
+    });
+    const moved = new Map(next.map((x) => [x.id, { ...x }]));
+    // anything that's over before the first one arrives can stay
+    pushDown(moved, next.filter((x) => !held.has(x.id) && x.end > arrivals[0].start), cursor, mode, b, walls);
+    out[i + 1] = [...next.map((x) => moved.get(x.id)!), ...arrivals];
+  }
+  return out;
 }
 
 export const snap = (minutes: number, to: number) => Math.round(minutes / to) * to;

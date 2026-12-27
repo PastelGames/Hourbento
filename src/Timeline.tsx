@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { applyEdit, DEFAULT_BOUNDS, insertBlock, moveGroup, snap, type Block, type EditKind, type Mode, type Wall } from "./engine";
+import { acrossDays, applyEdit, insertBlock, moveGroup, snap, type Block, type EditKind, type Mode, type Wall } from "./engine";
 import type { DayEvent } from "./calendar";
 import { openUrl } from "./platform";
 import { colorVars, usePalette, type Palette } from "./palette";
@@ -48,6 +48,8 @@ type Drag = {
 
 type Props = {
   days: Day[];
+  /** The days after those, off screen: blocks pushed past midnight can end up there. */
+  later: Day[];
   mode: Mode;
   week: boolean;
   onChange: (u: DayUpdates) => void;
@@ -84,7 +86,19 @@ export function timedFor(day: Day): Timed[] {
     });
 }
 
-export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, showDue = true, onToggleTask, onOpenTask, onSetTaskTime, selected, onSelect }: Props) {
+/** The days that differ from before. */
+const changes = (days: Day[], next: Block[][]): DayUpdates =>
+  Object.fromEntries(days.flatMap((x, i) => (next[i] === x.blocks ? [] : [[x.key, next[i]]])));
+
+/** Put a block into the first of these days; what it pushes past midnight goes on to the next. */
+export function insertInto(days: Day[], block: Block, mode: Mode): DayUpdates {
+  const before = days.map((x) => x.blocks);
+  const walls = days.map(timedFor);
+  return changes(days, acrossDays(before, new Set([block.id]), mode, walls, (b) =>
+    [insertBlock(before[0], block, mode, b, walls[0]), ...before.slice(1)]));
+}
+
+export function Timeline({ days, later, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, showDue = true, onToggleTask, onOpenTask, onSetTaskTime, selected, onSelect }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
@@ -118,7 +132,9 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const timed = useMemo(() => days.map(timedFor), [days]);
   const shownFor = (i: number) => preview?.[days[i].key] ?? days[i].blocks;
-  const walls = (i: number): Wall[] => timed[i];
+  // the days on screen and the ones after, for pushing past midnight
+  const span = useMemo(() => [...days, ...later], [days, later]);
+  const walls = useMemo((): Wall[][] => span.map(timedFor), [span]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30_000);
@@ -182,7 +198,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
       { label: "Create time block", detail: `${fmtTime(start)} – ${fmtTime(end)}`,
         run: () => {
           const nb: Block = { id: newId(), title: task.title, start, end, color: pickColor(day.blocks, palette), taskIds: [id] };
-          onChange({ [key]: insertBlock(day.blocks, nb, mode, DEFAULT_BOUNDS, walls(i)) });
+          onChange(insertInto(span.slice(i), nb, mode));
         } },
     ];
     if (over && !over.taskIds?.includes(id)) out.push({
@@ -228,27 +244,33 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     if (d.kind === "move") d.cur = columnAt(d.lastClientX);
 
     if (d.group) {
-      const before = days.map((x) => x.blocks);
-      const next = moveGroup(before, d.group, { delta, days: d.cur - d.day }, m, DEFAULT_BOUNDS, timed);
-      setPreview(Object.fromEntries(days.flatMap((x, i) => (next[i] === before[i] ? [] : [[x.key, next[i]]]))));
+      const group = d.group;
+      const before = span.map((x) => x.blocks);
+      const shownDays = before.slice(0, days.length);
+      const next = acrossDays(before, group, m, walls, (b) =>
+        [...moveGroup(shownDays, group, { delta, days: d.cur - d.day }, m, b, timed), ...before.slice(days.length)]);
+      setPreview(changes(span, next));
       return;
     }
 
     if (d.kind !== "move" || d.cur === d.day) {
       // calendar events are walls: pushed neighbours flow around them
-      const next = applyEdit(origin.blocks, { kind: d.kind, id: d.id, delta }, m, DEFAULT_BOUNDS, walls(d.day));
-      setPreview({ [origin.key]: next });
+      const edit = { kind: d.kind, id: d.id, delta };
+      const from = span.slice(d.day);
+      const before = from.map((x) => x.blocks);
+      const next = acrossDays(before, new Set([d.id]), m, walls.slice(d.day), (b) =>
+        [applyEdit(before[0], edit, m, b, walls[d.day]), ...before.slice(1)]);
+      setPreview({ [origin.key]: next[0], ...changes(from, next) });
       return;
     }
 
     // Moving to another day: lift it out of its day and drop it into the other.
-    const target = days[d.cur];
     const block = origin.blocks.find((b) => b.id === d.id)!;
     const len = block.end - block.start;
     const start = clamp(block.start + delta, 0, 24 * 60 - len);
     const without = origin.blocks.filter((b) => b.id !== d.id);
-    const placed = insertBlock(target.blocks, { ...block, start, end: start + len }, m, DEFAULT_BOUNDS, walls(d.cur));
-    setPreview({ [origin.key]: without, [target.key]: placed });
+    const lifted = span.map((x) => (x.key === origin.key ? { ...x, blocks: without } : x));
+    setPreview({ [origin.key]: without, ...insertInto(lifted.slice(d.cur), { ...block, start, end: start + len }, m) });
   };
 
   // Auto-scroll while dragging near an edge (vertical always, horizontal in week view).
@@ -281,7 +303,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, mode, days]);
+  }, [activeId, mode, span]);
 
   // Block page scroll on touch once a drag is armed (must be non-passive).
   useEffect(() => {
@@ -512,6 +534,10 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
         {days.map((day, i) => {
           const shown = shownFor(i);
           const layout = lanes([...shown, ...timed[i]]);
+          // blocks this drag pushes past midnight: they leave this column, so say where they go
+          const pushedOut = preview
+            ? day.blocks.filter((b) => b.id !== activeId && !drag.current?.group?.has(b.id) && !shown.some((x) => x.id === b.id)).length
+            : 0;
           const isToday = day.key === todayKey;
           const marks = [...due[i].timed].map(([time, ts]) => {
             const start = Math.min(time, 24 * 60 - taskMin);
@@ -574,6 +600,11 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
               {drop?.day === i && (
                 <div className={`drop-ghost${drop.blockId ? " on-block" : ""}`} style={{ top: drop.start * pxPerMin, height: 60 * pxPerMin }}>
                   <span>{fmtTime(drop.start)}</span>
+                </div>
+              )}
+              {pushedOut > 0 && (
+                <div className="pushed-out" role="status">
+                  {pushedOut} to {span[i + 1].date.toLocaleDateString(undefined, { weekday: week ? "short" : "long" })} →
                 </div>
               )}
               {isToday && (
