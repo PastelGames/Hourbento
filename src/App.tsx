@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DEFAULT_BOUNDS, insertBlock, type Block, type Mode } from "./engine";
+import type { Block, Mode } from "./engine";
 import { Editor } from "./Editor";
 import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useShowDue, useView, useWide, type Panes } from "./store";
-import { Timeline, timedFor, type Day, type DayEvent } from "./Timeline";
+import { insertInto, Timeline, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
 import { EventSheet } from "./EventSheet";
@@ -25,6 +25,9 @@ import { PomodoroSheet } from "./PomodoroSheet";
 import { clock } from "./pomodoro";
 import { NEXT, THEME_ICON, THEME_LABEL, useTheme } from "./theme";
 
+/** How many days past the ones on screen pushed blocks can run into. */
+const LATER_DAYS = 7;
+
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
   { id: "shrink", label: "Shrink", hint: "Neighbours get shorter (hold Shift while dragging)" },
@@ -43,10 +46,10 @@ export default function App() {
   const count = week ? 7 : 1;
 
   const cals = useCalendars();
-  const events = useRangeEvents(cals.sources, cals.feeds, first, count);
-  const days: Day[] = useMemo(
+  const events = useRangeEvents(cals.sources, cals.feeds, first, count + LATER_DAYS);
+  const span: Day[] = useMemo(
     () =>
-      Array.from({ length: count }, (_, i) => {
+      Array.from({ length: count + LATER_DAYS }, (_, i) => {
         const d = addDays(first, i);
         const key = dateKey(d);
         return { date: d, key, blocks: store.get(key), events: events[i] };
@@ -54,6 +57,8 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dateKey(first), count, store.get, events],
   );
+  const days = useMemo(() => span.slice(0, count), [span, count]);
+  const later = useMemo(() => span.slice(count), [span, count]);
 
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
   const openBlock = open && store.get(open.key).find((b) => b.id === open.id);
@@ -73,7 +78,7 @@ export default function App() {
   const [syncedOnce, setSyncedOnce] = useState(false);
   useEffect(() => { if (account.status.state === "synced") setSyncedOnce(true); }, [account.status.state]);
   const canFill = account.ready && (!account.email || syncedOnce);
-  const series = useSeries(store.setDays, canFill, dateKey(addDays(first, count - 1)));
+  const series = useSeries(store.setDays, canFill, dateKey(addDays(first, count + LATER_DAYS - 1)));
   const [showAccount, setShowAccount] = useState(false);
   const closeAccount = useCallback(() => setShowAccount(false), []);
 
@@ -153,9 +158,10 @@ export default function App() {
     // after it if it fits before midnight, otherwise just before it
     const start = b.end + len <= 24 * 60 ? b.end : Math.max(0, b.start - len);
     const copy: Block = { ...unlinked(onItsOwn(b, open.key)), id: newId(), start, end: start + len };
-    const day = days.find((d) => d.key === open.key);
-    const others = store.get(open.key).map((x) => (x.id === b.id ? b : x));
-    store.setDays({ [open.key]: insertBlock(others, copy, "push", DEFAULT_BOUNDS, day ? timedFor(day) : []) });
+    const i = span.findIndex((d) => d.key === open.key);
+    if (i < 0) return;
+    const saved = { ...span[i], blocks: span[i].blocks.map((x) => (x.id === b.id ? b : x)) };
+    store.setDays(insertInto([saved, ...span.slice(i + 1)], copy, "push"));
     setOpen({ key: open.key, id: copy.id });
   };
 
@@ -256,7 +262,7 @@ export default function App() {
 
       <div className="panes">
       {showPlan && <main className="card" style={taskVars(palettes.taskColor, palettes.active)}>
-        <Timeline days={days} mode={mode} week={week}
+        <Timeline days={days} later={later} mode={mode} week={week}
           onChange={store.setDays} selected={selected} onSelect={setSelected}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdit, DEFAULT_BOUNDS, insertBlock, moveGroup, type Block, type Mode } from "./engine";
+import { acrossDays, applyEdit, DEFAULT_BOUNDS, insertBlock, moveGroup, type Block, type Mode } from "./engine";
 
 const blk = (id: string, start: number, end: number): Block => ({ id, title: id, start, end, color: "" });
 const pos = (bs: Block[]) => Object.fromEntries(bs.map((b) => [b.id, [b.start, b.end]]));
@@ -138,6 +138,43 @@ describe("insert (moving to another day)", () => {
     expect(pos(insertBlock(late, blk("x", 1380, 1440), "push"))).toEqual({
       a: [1380, 1440], x: [1380, 1440],
     });
+  });
+});
+
+describe("pushing into the next day", () => {
+  const drag = (days: Block[][], id: string, delta: number, mode: Mode = "push", fixed: { start: number; end: number }[][] = []) =>
+    acrossDays(days, new Set([id]), mode, fixed, (b) =>
+      [applyEdit(days[0], { kind: "move", id, delta }, mode, b, fixed[0]), ...days.slice(1)]).map(pos);
+  const late = [blk("a", 1260, 1320), blk("b", 1320, 1380), blk("c", 1380, 1440)];
+
+  it("moves what's pushed past midnight to the start of the next day, in order", () => {
+    expect(drag([late, []], "a", 30)).toEqual([{ a: [1290, 1350], b: [1350, 1410] }, { c: [0, 60] }]);
+    expect(drag([late, []], "a", 90)).toEqual([{ a: [1350, 1410] }, { b: [0, 60], c: [60, 120] }]);
+  });
+  it("the dragged block stays in its day", () => {
+    expect(drag([late, []], "a", 900)).toEqual([{ a: [1380, 1440] }, { b: [0, 60], c: [60, 120] }]);
+  });
+  it("pushes the next day's blocks, only as far as needed", () => {
+    expect(drag([late, [blk("x", 30, 90), blk("y", 540, 600)]], "a", 30)[1]).toEqual({ c: [0, 60], x: [60, 120], y: [540, 600] });
+  });
+  it("runs on into the day after", () => {
+    expect(drag([late, [blk("x", 0, 1440)], []], "a", 30)).toEqual([{ a: [1290, 1350], b: [1350, 1410] }, { c: [0, 60] }, { x: [0, 1440] }]);
+  });
+  it("goes around the next day's calendar events, leaving blocks before it alone", () => {
+    expect(drag([late, [blk("x", 0, 30)]], "a", 30, "push", [[], [{ start: 0, end: 480 }]])[1]).toEqual({ x: [0, 30], c: [480, 540] });
+  });
+  it("shrinks first, and gives the length back on the next day", () => {
+    expect(drag([late, []], "a", 90, "shrink")[0]).toEqual({ a: [1350, 1410], b: [1410, 1425], c: [1425, 1440] });
+    expect(drag([late, []], "a", 105, "shrink")).toEqual([{ a: [1365, 1425], b: [1425, 1440] }, { c: [0, 60] }]);
+  });
+  it("stops at midnight when there's no day left to push into", () => {
+    expect(drag([late], "a", 30)).toEqual([pos(late)]);
+  });
+  it("a selected block on the next day doesn't give way", () => {
+    const days = [late, [blk("g", 0, 60)]];
+    const ids = new Set(["a", "g"]);
+    expect(acrossDays(days, ids, "push", [], (b) => moveGroup(days, ids, { delta: 30, days: 0 }, "push", b)).map(pos))
+      .toEqual([{ a: [1290, 1350], b: [1350, 1410] }, { g: [30, 90], c: [90, 150] }]);
   });
 });
 
