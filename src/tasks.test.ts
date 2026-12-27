@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, draftSubs, dueLabel, groupSubs, hasTag, newSub, nextDue, nextRepeat, parseTask, pastDayLabel, repeatEndLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, undraftSubs, type Subtask, type Task } from "./tasks";
+import { allTags, blockTasks, byDue, draftSubs, dueLabel, forToday, groupSubs, hasTag, newSub, nextDue, nextRepeat, parseTask, pastDayLabel, repeatEndLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, undraftSubs, type Subtask, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -124,6 +124,66 @@ describe("due dates", () => {
     const mk = (id: string, due?: string, created = 0): Task => ({ id, title: id, tags: [], done: false, created, due });
     const order = [mk("none", undefined, 5), mk("late", "2026-12-30"), mk("soon", "2026-12-22"), mk("none2", undefined, 9)].sort(byDue);
     expect(order.map((t) => t.id)).toEqual(["soon", "late", "none2", "none"]);
+  });
+});
+
+describe("a daily task's subtasks", () => {
+  const at = (day: string, h: number) => new Date(`${day}T${String(h).padStart(2, "0")}:00:00`).getTime();
+  const mk = (x: Partial<Task> = {}, doneAt?: number): Task => ({
+    id: "a", title: "a", tags: [], done: false, created: 0, repeat: { every: 1, unit: "day" },
+    subtasks: [{ id: "s", title: "s", done: true, priority: 1, section: "Kitchen", ...(doneAt ? { doneAt } : {}) }], ...x,
+  });
+  const ticked = (t: Task, changed: number, now: number) => forToday(t, changed, now).subtasks![0].done;
+  const sun = at("2026-12-27", 9), mon = at("2026-12-28", 9);
+
+  it("start each day unticked, keeping everything else", () => {
+    expect(ticked(mk({}, sun), sun, at("2026-12-27", 23))).toBe(true);
+    expect(ticked(mk({}, sun), sun, at("2026-12-28", 1))).toBe(true); // still the evening before
+    expect(forToday(mk({}, sun), mon, mon).subtasks).toEqual([{ id: "s", title: "s", done: false, priority: 1, section: "Kitchen" }]);
+  });
+  it("go by the last save when the tick has no time", () => {
+    expect(ticked(mk(), sun, mon)).toBe(false);
+    expect(ticked(mk(), mon, mon)).toBe(true);
+  });
+  it("stay ticked on finished tasks and ones that aren't daily", () => {
+    expect(ticked(mk({ done: true }, sun), sun, mon)).toBe(true);
+    expect(ticked(mk({ repeat: { every: 1, unit: "week" } }, sun), sun, mon)).toBe(true);
+    expect(ticked(mk({ repeat: undefined }, sun), sun, mon)).toBe(true);
+  });
+});
+
+describe("tasks on a repeating block", () => {
+  const at = (day: string, h: number) => new Date(`${day}T${String(h).padStart(2, "0")}:00:00`).getTime();
+  const mk = (id: string, x: Partial<Task> = {}): Task => ({ id, title: id, tags: [], done: false, created: 0, repeat: { every: 1, unit: "day" }, ...x });
+  const b = { series: "s", taskIds: ["a"] };
+  const ids = (tasks: Task[], day: string, now: number, block: { series?: string; taskIds: string[] } = b) =>
+    blockTasks(block, Object.fromEntries(tasks.map((t) => [t.id, t])), day, now).map((t) => t.id);
+  const now = at("2026-12-27", 10);
+  const done = mk("a", { done: true, doneAt: now });
+  const next = mk("b", { origin: "a" });
+
+  it("keeps today's ticked and shows the next one from tomorrow", () => {
+    expect(ids([mk("a")], "2026-12-27", now)).toEqual(["a"]);
+    expect(ids([done, next], "2026-12-27", now)).toEqual(["a"]);
+    expect(ids([done, next], "2026-12-28", now)).toEqual(["b"]);
+    expect(ids([done, next], "2026-12-26", now)).toEqual([]); // missed
+  });
+  it("still works when the first one was deleted", () => {
+    expect(ids([next], "2026-12-28", now)).toEqual(["b"]);
+  });
+  it("counts just after midnight as the evening before", () => {
+    const late = at("2026-12-28", 0);
+    expect(ids([mk("a")], "2026-12-27", late)).toEqual(["a"]);
+    const t = mk("a", { done: true, doneAt: late });
+    expect(ids([t, next], "2026-12-27", late)).toEqual(["a"]);
+    expect(ids([t, next], "2026-12-28", late)).toEqual(["b"]);
+  });
+  it("drops one whose repeat has ended, and keeps a plain task ticked", () => {
+    expect(ids([done], "2026-12-28", now)).toEqual([]);
+    expect(ids([mk("a", { repeat: undefined, done: true, doneAt: now })], "2026-12-28", now)).toEqual(["a"]);
+  });
+  it("shows exactly its own tasks on a block that doesn't repeat", () => {
+    expect(ids([done, next], "2026-12-28", now, { taskIds: ["a"] })).toEqual(["a"]);
   });
 });
 

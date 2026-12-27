@@ -14,7 +14,7 @@ import { ruleFrom } from "./series";
 import { useUndo } from "./undo";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
-import { TagColorContext, useTagPrefs, useTasks } from "./tasks";
+import { blockTasks, rootId, TagColorContext, useTagPrefs, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
 import { useSavedFilters } from "./filters";
 import { unlinked } from "./series";
@@ -138,6 +138,13 @@ export default function App() {
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
 
+  /** The block with that day's tasks themselves, for when it stops being part of a series. */
+  const onItsOwn = (b: Block, key: string): Block =>
+    b.taskIds ? { ...b, taskIds: blockTasks(b, tasks.tasks, key).map((t) => t.id) } : b;
+  /** The block with tasks as a series keeps them: by the first of each repeating task. */
+  const forSeries = (b: Block): Block =>
+    b.taskIds ? { ...b, taskIds: b.taskIds.map((id) => (tasks.tasks[id] ? rootId(tasks.tasks[id]) : id)) } : b;
+
   /** Save the open block as edited, put a copy right after it, and open the copy.
    *  Always pushes: a copy shouldn't squash the plans after it. */
   const duplicate = (b: Block) => {
@@ -145,7 +152,7 @@ export default function App() {
     const len = b.end - b.start;
     // after it if it fits before midnight, otherwise just before it
     const start = b.end + len <= 24 * 60 ? b.end : Math.max(0, b.start - len);
-    const copy: Block = { ...unlinked(b), id: newId(), start, end: start + len };
+    const copy: Block = { ...unlinked(onItsOwn(b, open.key)), id: newId(), start, end: start + len };
     const day = days.find((d) => d.key === open.key);
     const others = store.get(open.key).map((x) => (x.id === b.id ? b : x));
     store.setDays({ [open.key]: insertBlock(others, copy, "push", DEFAULT_BOUNDS, day ? timedFor(day) : []) });
@@ -301,8 +308,8 @@ export default function App() {
           onSave={(b, scope) => {
             const put = (nb: typeof b) => store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === nb.id ? nb : x)) });
             if (!scope || scope.kind === "one") put(b);
-            else if (scope.kind === "make") series.repeat(b, open.key, scope.rule);
-            else series.changeFrom(b.series!, open.key, b, scope.rule);
+            else if (scope.kind === "make") series.repeat(forSeries(b), open.key, scope.rule);
+            else series.changeFrom(b.series!, open.key, scope.rule ? forSeries(b) : onItsOwn(b, open.key), scope.rule);
             close();
           }}
           onDelete={(scope) => {

@@ -7,7 +7,7 @@ import {
 } from "./filters";
 import {
   allTags, cleanTag, dueLabel, hasTag, inTag, parentTag, parseTask, scheduleIndex, searchTasks, splitPasted, tagColor, tagTree, taskText,
-  draftSubs, groupSubs, newSub, undraftSubs, PRIORITY_LABEL, repeatEndLabel, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type SubDraft, type Subtask, type Task, type TaskApi,
+  draftSubs, newSub, tickSub, undraftSubs, PRIORITY_LABEL, repeatEndLabel, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type SubDraft, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { EndPicker, endOf } from "./RepeatPicker";
 import { newId } from "./store";
@@ -16,6 +16,7 @@ import { usePalette } from "./palette";
 import { canImportReminders, listTag } from "./appleReminders";
 import { ImportRemindersSheet } from "./ImportRemindersSheet";
 import { normalizeUrl, openUrl } from "./platform";
+import { flip, SubChip, SubList } from "./SubList";
 import { Check, TagChip, TaskRow } from "./TaskRow";
 
 export type Scope = "all" | "today" | "upcoming";
@@ -101,7 +102,7 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
     if (keys.some((k) => /^\d{4}-\d{2}-\d{2}$/.test(k))) setDayEdits((n) => n + 1);
   }), []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const scheduled = useMemo(() => scheduleIndex(), [api.tasks, dayEdits]);
+  const scheduled = useMemo(() => scheduleIndex(api.tasks), [api.tasks, dayEdits]);
 
   // custom filters: the one being looked at, and the one being edited (live preview)
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -208,11 +209,14 @@ export function TasksView({ api, pins, filters, onOpenDay, canDrag, focus, onFoc
   const where = (t: Task) => {
     const s = scheduled.get(t.id);
     if (!s?.length) return null;
-    const last = s[s.length - 1];
-    const label = parseDay(last.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    // on a repeating block: its next day, counted once. Otherwise the last block it's on.
+    const next = s.find((x) => x.series && x.day >= today);
+    const at = next ?? s[s.length - 1];
+    const more = new Set(s.map((x) => x.series ?? `${x.day} ${x.start}`)).size - 1;
+    const label = parseDay(at.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
     return (
-      <button type="button" className="task-when" title="Show this day" onClick={() => onOpenDay(parseDay(last.day))}>
-        ⏱ {label} · {last.title} {fmtTime(last.start)}{s.length > 1 ? ` (+${s.length - 1})` : ""}
+      <button type="button" className="task-when" title="Show this day" onClick={() => onOpenDay(parseDay(at.day))}>
+        ⏱ {label} · {at.title} {fmtTime(at.start)}{more > 0 ? ` (+${more})` : ""}
       </button>
     );
   };
@@ -714,13 +718,6 @@ function addTyped(d: SubEditing, section: string): SubEditing {
   return { ...d, subs: [...d.subs, x], adding: { ...d.adding, [section]: "" } };
 }
 
-/** The set with `x` added, or removed if it was in it. */
-const flip = (set: ReadonlySet<string>, x: string): ReadonlySet<string> => {
-  const next = new Set(set);
-  if (!next.delete(x)) next.add(x);
-  return next;
-};
-
 /** The subtasks part of the edit form: rename, move between sections, add, remove. */
 function SubEdit({ value: d, onChange, closed: closedNames }: {
   value: SubEditing; onChange: (d: SubEditing) => void;
@@ -762,7 +759,7 @@ function SubEdit({ value: d, onChange, closed: closedNames }: {
           )}
           {!closed.has(s.id) && d.subs.filter((x) => (x.section ?? "") === s.id).map((x) => (
             <div key={x.id} className="sub-row">
-              <Check done={x.done} priority={x.priority} label={x.title || "Subtask"} onToggle={() => change(x.id, { done: !x.done })} />
+              <Check done={x.done} priority={x.priority} label={x.title || "Subtask"} onToggle={() => onChange({ ...d, subs: d.subs.map((y) => (y.id === x.id ? tickSub(y) : y)) })} />
               <input className="sub-input" value={x.title} aria-label="Subtask" onChange={(e) => change(x.id, { title: e.target.value })} />
               <button type="button" className={`prio-pick sub-prio${x.priority ? ` p${x.priority}` : ""}`}
                 title={`Priority: ${x.priority ? PRIORITY_LABEL[x.priority] : "none"}`}
@@ -799,16 +796,6 @@ function SubEdit({ value: d, onChange, closed: closedNames }: {
           addSection();
         }} />
     </div>
-  );
-}
-
-/** The add box in the checklist under a task. */
-function QuickSub({ label, onAdd }: { label: string; onAdd: (title: string) => void }) {
-  const [text, setText] = useState("");
-  return (
-    <input className="sub-input add" placeholder="+ Add a subtask" value={text} aria-label={label}
-      onChange={(e) => setText(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) { onAdd(text); setText(""); } }} />
   );
 }
 
@@ -999,13 +986,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
       onClick={() => openUrl(task.url!)}>🔗 {linkHost(task.url)}</button>,
   );
   const subs = task.subtasks ?? [];
-  const groups = subs.length ? groupSubs(subs) : [{ section: undefined, items: subs }];
-  if (subs.length) meta.unshift(
-    <button key="subs" type="button" className={`sub-chip${open ? " open" : ""}${subs.every((x) => x.done) ? " all" : ""}`}
-      aria-expanded={open} title={open ? "Hide subtasks" : "Show subtasks"} onClick={() => setOpen(!open)}>
-      ☑ {subs.filter((x) => x.done).length}/{subs.length}<span className="sub-caret" aria-hidden />
-    </button>,
-  );
+  if (subs.length) meta.unshift(<SubChip key="subs" task={task} open={open} onClick={() => setOpen(!open)} />);
   if (where) meta.push(<span key="where" style={{ display: "contents" }}>{where}</span>);
 
   const selecting = sel?.active;
@@ -1016,29 +997,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
         select={selecting ? { on: sel!.has(task.id), onToggle: () => sel!.toggle(task.id) } : undefined}
         // ctrl/cmd-click starts selecting
         onTitleClick={(e) => (e && (e.ctrlKey || e.metaKey) && sel ? sel.toggle(task.id) : startEdit())} />
-      {open && !selecting && (
-        <div className="sub-list">
-          {groups.map(({ section, items }) => (
-            <div key={section ?? ""} className="sub-group" role="group" aria-label={section ?? "Subtasks"}>
-              {section && (
-                <button type="button" className="sub-head" aria-expanded={!closed.has(section)}
-                  onClick={() => setClosed((c) => flip(c, section))}>
-                  <span className="sub-caret" aria-hidden />
-                  <span>{section}</span>
-                  <span className="sub-count">{items.filter((x) => x.done).length}/{items.length}</span>
-                </button>
-              )}
-              {!(section && closed.has(section)) && items.map((x) => (
-                <div key={x.id} className={`sub-row${x.done ? " done" : ""}`}>
-                  <Check done={x.done} priority={x.priority} label={x.title} onToggle={() => api.toggleSub(task.id, x.id)} />
-                  <span>{x.title}</span>
-                </div>
-              ))}
-              {!(section && closed.has(section)) && <QuickSub label={`New subtask for ${section ?? task.title}`} onAdd={(title) => api.addSub(task.id, title, section)} />}
-            </div>
-          ))}
-        </div>
-      )}
+      {open && !selecting && <SubList task={task} api={api} closed={closed} onFlip={(x) => setClosed((c) => flip(c, x))} />}
     </>
   );
 }

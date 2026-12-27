@@ -49,6 +49,7 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
   const [askDelete, setAskDelete] = useState(false);
   // a new rule can only apply from here on
   const effScope = ruleChanged ? "later" : scope;
+  const tasksChanged = (draft.taskIds ?? []).join() !== (block.taskIds ?? []).join();
   const title = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -91,7 +92,8 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
               onChange={(e) => e.target.value && setDraft({ ...draft, end: fromInput(e.target.value) })} />
           </label>
         </div>
-        <BlockTasks api={tasks} taskIds={draft.taskIds ?? []}
+        <BlockTasks api={tasks} taskIds={draft.taskIds ?? []} day={dayKey} series={draft.series}
+          repeats={rule && (!occurrence || effScope === "later") ? "later" : occurrence && tasksChanged ? "one" : undefined}
           onOpenTask={onOpenTask && ((id) => { save(); onOpenTask(id); })}
           onChange={(ids) => setDraft({ ...draft, taskIds: ids.length ? ids : undefined })} />
         <textarea className="notes-input" placeholder="Notes" rows={3}

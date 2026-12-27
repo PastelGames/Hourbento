@@ -630,7 +630,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const l = layout.get(b.id) ?? { lane: 0, of: 1 };
                 const h = (b.end - b.start) * pxPerMin;
                 const active = b.id === activeId || (!!preview && !!drag.current?.group?.has(b.id));
-                const checks = blockTasks(b, tasks);
+                const checks = blockTasks(b, tasks, day.key, now);
                 const doneCount = checks.filter((t) => t.done).length;
                 // rows that fit under the title and time (about 19px each)
                 const room = Math.max(0, Math.floor((h - (week ? 40 : 44)) / 19));

@@ -37,6 +37,8 @@ export type Series = {
   color: string;
   notes?: string;
   url?: string;
+  /** Tasks on every occurrence (each task's first id, see blockEntries). */
+  taskIds?: string[];
   start: number;
   end: number;
   /** First day, as a day key. */
@@ -235,7 +237,7 @@ export function plan(
         ? blocks.map((b) => (b === twin ? { ...b, series: s.id } : b))
         : [...blocks, {
             id: occurrenceId(s.id, k), title: s.title, color: s.color, start: s.start, end: s.end, series: s.id,
-            ...(s.notes ? { notes: s.notes } : {}), ...(s.url ? { url: s.url } : {}),
+            ...(s.notes ? { notes: s.notes } : {}), ...(s.url ? { url: s.url } : {}), ...(s.taskIds?.length ? { taskIds: s.taskIds } : {}),
           }];
     }
     st.filled[s.id] = end;

@@ -30,6 +30,8 @@ export type Task = {
   subtasks?: Subtask[];
   /** The next task this one made when it was ticked off (so un-ticking can undo it). */
   spawned?: string;
+  /** For the next ones of a repeating task: the id of the first. A repeating block finds each day's by it. */
+  origin?: string;
   /** Where it was imported from, e.g. "apple:<reminder id>", so importing again skips it. */
   source?: string;
   /** Deleted tasks stay as a marker so the deletion syncs. */
@@ -40,6 +42,8 @@ export type Priority = 1 | 2 | 3;
 export type Subtask = {
   id: string; title: string; done: boolean;
   priority?: Priority;
+  /** When it was ticked, so a daily task can start the next day unticked. */
+  doneAt?: number;
   /** Name of the section it's listed under ("Bathroom"); none when unset. */
   section?: string;
 };
@@ -76,7 +80,37 @@ export function undraftSubs({ sections, subs }: SubDraft): Subtask[] {
   return groupSubs(named).flatMap((g) => g.items);
 }
 /** Same subtasks, all unticked (for the next repeat or a copy). */
-const freshSubs = (s?: Subtask[]) => s?.map((x) => ({ ...x, id: newId(), done: false }));
+const freshSubs = (s?: Subtask[]) => s?.map(({ doneAt: _, ...x }) => ({ ...x, id: newId(), done: false }));
+
+/** Tick or untick a subtask. */
+export function tickSub({ doneAt: _, ...x }: Subtask, now = Date.now()): Subtask {
+  return x.done ? { ...x, done: false } : { ...x, done: true, doneAt: now };
+}
+
+/**
+ * A task as it is now: an open one that repeats every day starts each day with
+ * its subtasks unticked, even if it was never finished. Worked out when reading
+ * rather than saved, so a device that was off for days can't write over ticks
+ * made on another. `changed`: when the task was last saved, for ticks without
+ * a time (from older versions).
+ */
+export function forToday(t: Task, changed: number, now: Date | number = Date.now()): Task {
+  const daily = t.repeat?.every === 1 && (t.repeat.unit === "day" || t.repeat.unit === "weekday");
+  if (t.done || !daily || !t.subtasks?.some((x) => x.done)) return t;
+  const today = dayOf(now);
+  return {
+    ...t,
+    subtasks: t.subtasks.map((x) => {
+      if (!x.done) return x;
+      const at = x.doneAt ?? changed;
+      return dayOf(at) < today ? tickSub(x) : { ...x, doneAt: at };
+    }),
+  };
+}
+const readTask = (id: string): Task | null => {
+  const t = db.read<Task | null>(taskKey(id), null);
+  return t && !t.deleted ? forToday(t, db.getMeta(taskKey(id))?.ts ?? 0) : t;
+};
 export type RepeatUnit = "day" | "weekday" | "week" | "month" | "year";
 /**
  * `from`: "due" (default) repeats on a schedule, counted from the due date;
@@ -178,7 +212,7 @@ function loadAll(): Record<string, Task> {
     const k = localStorage.key(i);
     if (!k?.startsWith("planner:task-")) continue;
     const t = db.read<Task | null>(k.slice("planner:".length), null);
-    if (t && t.id && !t.deleted) out[t.id] = t;
+    if (t && t.id && !t.deleted) out[t.id] = forToday(t, db.getMeta(taskKey(t.id))?.ts ?? 0);
   }
   return out;
 }
@@ -194,6 +228,18 @@ export function useTasks() {
       }),
     [],
   );
+
+  // a new day: daily tasks start over
+  useEffect(() => {
+    let day = dayOf(Date.now());
+    const check = () => {
+      const d = dayOf(Date.now());
+      if (d !== day) { day = d; setTasks(loadAll()); }
+    };
+    const timer = window.setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, []);
 
   const put = useCallback((t: Task) => db.write(taskKey(t.id), t), []);
 
@@ -216,12 +262,12 @@ export function useTasks() {
 
   const toggle = useCallback(
     (id: string) => {
-      const t = db.read<Task | null>(taskKey(id), null);
+      const t = readTask(id);
       if (!t || t.deleted) return;
       const following = !t.done && t.repeat ? nextRepeat(t.due, t.repeat, dateKey(new Date())) : null;
       if (following) {
         // This one stays done (blocks keep it ticked); the next one takes its place.
-        const next: Task = { ...t, id: newId(), done: false, created: Date.now(), ...following };
+        const next: Task = { ...t, id: newId(), done: false, created: Date.now(), ...following, origin: rootId(t) };
         if (t.subtasks) next.subtasks = freshSubs(t.subtasks);
         delete next.doneAt;
         delete next.spawned;
@@ -231,7 +277,7 @@ export function useTasks() {
       }
       if (t.done && t.spawned) {
         // Un-ticking: take back the next one, unless it was already done too.
-        const n = db.read<Task | null>(taskKey(t.spawned), null);
+        const n = readTask(t.spawned);
         if (n && !n.deleted && !n.done) db.write(taskKey(n.id), { id: n.id, deleted: true });
         const back: Task = { ...t, done: false };
         delete back.doneAt;
@@ -249,12 +295,13 @@ export function useTasks() {
   /** A fresh, open copy of a task (same text, tags, dates, priority, repeat). */
   const duplicate = useCallback(
     (id: string): Task | null => {
-      const t = db.read<Task | null>(taskKey(id), null);
+      const t = readTask(id);
       if (!t || t.deleted) return null;
       const copy: Task = { ...t, id: newId(), done: false, created: Date.now() };
       if (t.subtasks) copy.subtasks = freshSubs(t.subtasks);
       delete copy.doneAt;
       delete copy.spawned;
+      delete copy.origin; // a repeat of its own
       put(copy);
       return copy;
     },
@@ -264,16 +311,16 @@ export function useTasks() {
   /** Tick or untick one subtask. */
   const toggleSub = useCallback(
     (id: string, subId: string) => {
-      const t = db.read<Task | null>(taskKey(id), null);
+      const t = readTask(id);
       if (!t?.subtasks) return;
-      put({ ...t, subtasks: t.subtasks.map((x) => (x.id === subId ? { ...x, done: !x.done } : x)) });
+      put({ ...t, subtasks: t.subtasks.map((x) => (x.id === subId ? tickSub(x) : x)) });
     },
     [put],
   );
 
   const addSub = useCallback(
     (id: string, title: string, section?: string) => {
-      const t = db.read<Task | null>(taskKey(id), null);
+      const t = readTask(id);
       const x = newSub(title, section);
       if (!t || t.deleted || !x) return;
       put({ ...t, subtasks: [...(t.subtasks ?? []), x] });
@@ -285,7 +332,7 @@ export function useTasks() {
   const updateMany = useCallback(
     (ids: string[], fn: (t: Task) => Task | null) => {
       for (const id of ids) {
-        const t = db.read<Task | null>(taskKey(id), null);
+        const t = readTask(id);
         if (!t || t.deleted) continue;
         const n = fn(t);
         if (n) put(n);
@@ -310,26 +357,60 @@ export function allTags(tasks: Record<string, Task>): string[] {
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([g]) => g);
 }
 
-/** Tasks of a block that still exist, in the block's order. */
-export const blockTasks = (b: Block, tasks: Record<string, Task>) =>
-  (b.taskIds ?? []).map((id) => tasks[id]).filter((t): t is Task => !!t);
+/** What stays the same as a repeating task moves on: the id of its first one. */
+export const rootId = (t: Pick<Task, "id" | "origin">) => t.origin ?? t.id;
+
+/** The day something counts for: up to 4am it's still the evening before (a bedtime routine ticked off at 12:30am). */
+export const dayOf = (at: Date | number) => dateKey(new Date(new Date(at).getTime() - 4 * 3_600_000));
+
+type OnDay = Pick<Block, "taskIds" | "series">;
+
+/**
+ * Tasks of a block, in the block's order, each with the id the block has for it.
+ * On a repeating block a repeating task shows up as that day's: the one ticked
+ * off that day, or from today on the open one. So ticking today's off leaves
+ * tomorrow's block with the next.
+ */
+export function blockEntries(b: OnDay, tasks: Record<string, Task>, day: string, now: Date | number = Date.now()): { id: string; task: Task }[] {
+  const today = dayOf(now);
+  const pick = (id: string): Task | undefined => {
+    const t = tasks[id];
+    if (!b.series) return t;
+    const root = t ? rootId(t) : id;
+    const run = Object.values(tasks).filter((x) => rootId(x) === root);
+    const then = run.find((x) => x.done && x.doneAt !== undefined && dayOf(x.doneAt) === day);
+    if (then) return then;
+    if (day >= today) return run.find((x) => !x.done) ?? (t && !t.repeat ? t : undefined);
+    return run.length === 1 ? run[0] : undefined; // missed that day, and it has moved on since
+  };
+  const seen = new Set<string>();
+  return (b.taskIds ?? []).flatMap((id) => {
+    const task = pick(id);
+    if (!task || seen.has(task.id)) return [];
+    seen.add(task.id);
+    return [{ id, task }];
+  });
+}
+
+export const blockTasks = (b: OnDay, tasks: Record<string, Task>, day: string, now?: Date | number) =>
+  blockEntries(b, tasks, day, now).map((x) => x.task);
 
 /** Where each task is scheduled: date key + block, from every saved day. */
-export function scheduleIndex(): Map<string, { day: string; title: string; start: number }[]> {
-  const out = new Map<string, { day: string; title: string; start: number }[]>();
+export function scheduleIndex(tasks: Record<string, Task>, now = Date.now()) {
+  const out = new Map<string, { day: string; title: string; start: number; series?: string }[]>();
   for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    const day = k?.match(/^planner:(\d{4}-\d{2}-\d{2})$/)?.[1];
+    const day = localStorage.key(i)?.match(/^planner:(\d{4}-\d{2}-\d{2})$/)?.[1];
     if (!day) continue;
     for (const b of db.read<Block[]>(day, [])) {
-      for (const id of b.taskIds ?? []) {
+      if (!b.taskIds?.length) continue;
+      for (const { id } of blockTasks(b, tasks, day, now)) {
         const list = out.get(id) ?? [];
-        list.push({ day, title: b.title || "Untitled", start: b.start });
+        list.push({ day, title: b.title || "Untitled", start: b.start, series: b.series });
         out.set(id, list);
       }
     }
   }
-  for (const list of out.values()) list.sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
+  for (const list of out.values()) list.sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
   return out;
 }
 

@@ -73,7 +73,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     const st = current();
     const s: Series = {
       id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule: endsAfter(rule, key),
-      ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
+      ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}), ...(b.taskIds?.length ? { taskIds: b.taskIds } : {}),
     };
     putBlock(key, { ...unlinked(b), series: s.id });
     run([], { ...st, list: [...st.list, s], filled: { ...st.filled, [s.id]: key } });
@@ -93,7 +93,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     if (rule) {
       const s: Series = {
         id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule: endsAfter(rule, key),
-        ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
+        ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}), ...(b.taskIds?.length ? { taskIds: b.taskIds } : {}),
       };
       list.push(s);
       filled[s.id] = key;

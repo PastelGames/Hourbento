@@ -45,7 +45,9 @@ npm run build   # static build in dist/
   (counting the block you're on). Repeats show 🔁 and are
   filled in about six weeks ahead (further as you browse). They're ordinary blocks:
   push, shrink and drag them as usual. When you change or delete one, choose **Just
-  this one** or **This and later**. Ones you moved or edited by hand keep their
+  this one** or **This and later**. Tasks on a block repeat with it too: add them and pick
+  **This and later**. A task that repeats comes back unticked on the next one.
+  Subtasks of a daily task start each day (from 4am) unticked, finished or not. Ones you moved or edited by hand keep their
   changes when the series changes later.
 - **Pomodoro** (🍅 in the top bar, which turns into a live countdown): name the
   session (it suggests the block you're in), start focus. When the time is up it's
