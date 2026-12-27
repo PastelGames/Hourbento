@@ -15,6 +15,9 @@ const TPL = [0, 1, 2, 3, 4, 5, 6].map((d) => `tpl-${d}`);
 const tplNow = () => TPL.map((k) => db.read<Block[]>(k, []));
 const day = (k: string) => db.read<Block[]>(k, []);
 
+/** A series can't end before it starts. */
+const endsAfter = (r: RepeatRule, key: string): RepeatRule => (r.until && r.until < key ? { ...r, until: key } : r);
+
 /**
  * `enabled`: only fill days once this device is up to date (signed out, or
  * synced at least once since opening), so a stale device can't write over
@@ -69,7 +72,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
   const repeat = useCallback((b: Block, key: string, rule: RepeatRule) => {
     const st = current();
     const s: Series = {
-      id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule,
+      id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule: endsAfter(rule, key),
       ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
     };
     putBlock(key, { ...unlinked(b), series: s.id });
@@ -89,7 +92,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     const filled = { ...st.filled };
     if (rule) {
       const s: Series = {
-        id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule,
+        id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule: endsAfter(rule, key),
         ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}),
       };
       list.push(s);

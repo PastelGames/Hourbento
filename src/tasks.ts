@@ -39,6 +39,7 @@ export type Task = {
 export type Priority = 1 | 2 | 3;
 export type Subtask = {
   id: string; title: string; done: boolean;
+  priority?: Priority;
   /** Name of the section it's listed under ("Bathroom"); none when unset. */
   section?: string;
 };
@@ -81,7 +82,13 @@ export type RepeatUnit = "day" | "weekday" | "week" | "month" | "year";
  * `from`: "due" (default) repeats on a schedule, counted from the due date;
  * "done" counts from the day you tick it off ("3 days after I water the plants").
  */
-export type Repeat = { every: number; unit: RepeatUnit; from?: "due" | "done" };
+export type Repeat = {
+  every: number; unit: RepeatUnit; from?: "due" | "done";
+  /** Last day one can be due. */
+  until?: string;
+  /** How many are left, counting this one. */
+  count?: number;
+};
 
 export const taskKey = (id: string) => `task-${id}`;
 const isTaskKey = (k: string) => k.startsWith("task-");
@@ -114,6 +121,20 @@ export function tagTree(tags: string[]): { tag: string; depth: number }[] {
 }
 
 const PRIO = /(^|\s)!([123])(?=\s|$)/g;
+
+/** A subtask from typed text: "Make bed !2" has medium priority. Null when it's blank. */
+export function newSub(text: string, section?: string): Subtask | null {
+  const typed = text.trim();
+  if (!typed) return null;
+  let priority: Priority | undefined;
+  for (const m of typed.matchAll(PRIO)) priority = Number(m[2]) as Priority;
+  const title = typed.replace(PRIO, " ").replace(/\s+/g, " ").trim();
+  // nothing but "!1": keep it as the title
+  const x: Subtask = title ? { id: newId(), title, done: false } : { id: newId(), title: typed, done: false };
+  if (title && priority) x.priority = priority;
+  if (section) x.section = section;
+  return x;
+}
 
 /** "Email Sam #work !1" -> title "Email Sam", tags ["work"], priority 1. */
 export function parseTask(text: string): { title: string; tags: string[]; priority?: Priority } {
@@ -197,13 +218,10 @@ export function useTasks() {
     (id: string) => {
       const t = db.read<Task | null>(taskKey(id), null);
       if (!t || t.deleted) return;
-      if (!t.done && t.repeat) {
+      const following = !t.done && t.repeat ? nextRepeat(t.due, t.repeat, dateKey(new Date())) : null;
+      if (following) {
         // This one stays done (blocks keep it ticked); the next one takes its place.
-        const today = dateKey(new Date());
-        const next: Task = {
-          ...t, id: newId(), done: false, created: Date.now(),
-          due: t.repeat.from === "done" ? nextDue(today, t.repeat, today) : nextDue(t.due ?? today, t.repeat, today),
-        };
+        const next: Task = { ...t, id: newId(), done: false, created: Date.now(), ...following };
         if (t.subtasks) next.subtasks = freshSubs(t.subtasks);
         delete next.doneAt;
         delete next.spawned;
@@ -256,9 +274,8 @@ export function useTasks() {
   const addSub = useCallback(
     (id: string, title: string, section?: string) => {
       const t = db.read<Task | null>(taskKey(id), null);
-      if (!t || t.deleted || !title.trim()) return;
-      const x: Subtask = { id: newId(), title: title.trim(), done: false };
-      if (section) x.section = section;
+      const x = newSub(title, section);
+      if (!t || t.deleted || !x) return;
       put({ ...t, subtasks: [...(t.subtasks ?? []), x] });
     },
     [put],
@@ -466,9 +483,27 @@ export function nextDue(due: string, r: Repeat, today: string): string {
   return dateKey(d);
 }
 
+/** The due date and repeat of the one after this, or null if this was the last. */
+export function nextRepeat(due: string | undefined, r: Repeat, today: string): { due: string; repeat: Repeat } | null {
+  if (r.count !== undefined && r.count <= 1) return null;
+  const next = nextDue(r.from === "done" ? today : due ?? today, r, today);
+  if (r.until && next > r.until) return null;
+  return { due: next, repeat: r.count === undefined ? r : { ...r, count: r.count - 1 } };
+}
+
 export const UNIT_WORD: Record<RepeatUnit, [string, string]> = {
   day: ["day", "days"], weekday: ["weekday", "weekdays"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"],
 };
+
+/** "until Jan 5", "3 left", or "" when it never ends. */
+export function repeatEndLabel(r: Repeat, now = new Date()): string {
+  if (r.until) {
+    const d = fromKey(r.until);
+    const year = d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" as const };
+    return `until ${d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...year })}`;
+  }
+  return r.count ? `${r.count} left` : "";
+}
 
 /** "Daily", "Weekdays", "Every 2 weeks", "1 week after done"... */
 export function repeatLabel(r: Repeat): string {

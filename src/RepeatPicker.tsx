@@ -1,4 +1,4 @@
-import { nthOf, ruleLabel, type RepeatRule } from "./series";
+import { nthOf, plusDays, ruleLabel, type RepeatEnd, type RepeatRule } from "./series";
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DOW_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -23,19 +23,53 @@ export function presets(dayKey: string): Preset[] {
   return out;
 }
 
-const same = (a: RepeatRule | null, b: RepeatRule | null) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+/** The same days, whenever they end. */
+export const samePattern = (a: RepeatRule | null, b: RepeatRule | null) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+export const sameRule = (a: RepeatRule | null, b: RepeatRule | null) =>
+  samePattern(a, b) && a?.until === b?.until && a?.count === b?.count;
 const norm = (r: RepeatRule | null) => r && {
   freq: r.freq, every: Math.max(1, r.every || 1), weekdays: !!r.weekdays,
   days: r.freq === "week" ? [...(r.days ?? [])].sort() : [], nth: r.nth ?? null, nthDow: r.nthDow ?? null,
 };
-export const sameRule = same;
+
+/** Just when it ends, to carry over to another repeat. */
+export const endOf = (r?: RepeatEnd | null): RepeatEnd => (r?.until ? { until: r.until } : r?.count ? { count: r.count } : {});
+
+/** "Ends: Never / On date / After N times", with the date or number. `from`: the day it counts from. */
+export function EndPicker({ from, value, onChange, field, number = field }: {
+  from: string; value: RepeatEnd; onChange: (e: RepeatEnd) => void; field: string; number?: string;
+}) {
+  const kind = value.until ? "until" : value.count ? "count" : "never";
+  return (
+    <>
+      <span>Ends</span>
+      <select className={field} value={kind} aria-label="Repeat ends"
+        onChange={(e) => onChange(e.target.value === "until" ? { until: plusDays(from, 30) } : e.target.value === "count" ? { count: 10 } : {})}>
+        <option value="never">Never</option>
+        <option value="until">On date</option>
+        <option value="count">After</option>
+      </select>
+      {value.until && (
+        <input type="date" className={field} min={from} value={value.until} aria-label="Last day"
+          onChange={(e) => e.target.value && onChange({ until: e.target.value })} />
+      )}
+      {!value.until && value.count && (
+        <>
+          <input type="number" className={number} min={1} max={999} value={value.count} aria-label="Number of times"
+            onChange={(e) => onChange({ count: Math.max(1, Math.min(999, Math.floor(Number(e.target.value)) || 1)) })} />
+          <span>{value.count === 1 ? "time (just this one)" : "times, counting this one"}</span>
+        </>
+      )}
+    </>
+  );
+}
 
 type Props = { dayKey: string; value: RepeatRule | null; onChange: (r: RepeatRule | null) => void; custom: boolean; onCustom: (on: boolean) => void };
 
 /** "Doesn't repeat / Every day / Weekly on Monday / … / Custom" and, for custom, every N units on which days. */
 export function RepeatPicker({ dayKey, value, onChange, custom, onCustom }: Props) {
   const list = presets(dayKey);
-  const match = custom ? undefined : list.find((p) => same(p.rule, value));
+  const match = custom ? undefined : list.find((p) => samePattern(p.rule, value));
   const key = match?.key ?? "custom";
   const dow = nthOf(dayKey).dow;
   const r = value ?? { freq: "week" as const, every: 1, days: [dow] };
@@ -48,7 +82,8 @@ export function RepeatPicker({ dayKey, value, onChange, custom, onCustom }: Prop
           onChange={(e) => {
             if (e.target.value === "custom") { onCustom(true); onChange(r); return; }
             onCustom(false);
-            onChange(list.find((p) => p.key === e.target.value)!.rule);
+            const next = list.find((p) => p.key === e.target.value)!.rule;
+            onChange(next && { ...next, ...endOf(value) });
           }}>
           {list.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           <option value="custom">{key === "custom" && value ? `Custom: ${ruleLabel(value, dayKey)}` : "Custom…"}</option>
@@ -62,7 +97,7 @@ export function RepeatPicker({ dayKey, value, onChange, custom, onCustom }: Prop
           <select className="field" value={r.freq} aria-label="Repeat unit"
             onChange={(e) => {
               const freq = e.target.value as RepeatRule["freq"];
-              onChange(freq === "week" ? { freq, every: r.every, days: [dow] } : { freq, every: r.every });
+              onChange({ freq, every: r.every, ...(freq === "week" ? { days: [dow] } : {}), ...endOf(r) });
             }}>
             <option value="day">{r.every === 1 ? "day" : "days"}</option>
             <option value="week">{r.every === 1 ? "week" : "weeks"}</option>
@@ -85,6 +120,12 @@ export function RepeatPicker({ dayKey, value, onChange, custom, onCustom }: Prop
               })}
             </span>
           )}
+        </div>
+      )}
+      {value && (
+        <div className="repeat-custom">
+          <EndPicker from={dayKey} value={value} field="field"
+            onChange={(end) => { const { until: _u, count: _c, ...rest } = value; onChange({ ...rest, ...end }); }} />
         </div>
       )}
     </div>

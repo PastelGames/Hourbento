@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allTags, byDue, draftSubs, dueLabel, groupSubs, hasTag, nextDue, parseTask, pastDayLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, undraftSubs, type Subtask, type Task } from "./tasks";
+import { allTags, byDue, draftSubs, dueLabel, groupSubs, hasTag, newSub, nextDue, nextRepeat, parseTask, pastDayLabel, repeatEndLabel, repeatLabel, searchTasks, splitPasted, tagColor, tagTree, taskText, undraftSubs, type Subtask, type Task } from "./tasks";
 import { isSyncedKey } from "./db";
 
 describe("tasks", () => {
@@ -78,6 +78,15 @@ describe("subtask sections", () => {
     expect(undraftSubs(draftSubs(subs))).toEqual(subs);
   });
 
+  it("reads a typed priority, and keeps it through editing", () => {
+    expect(newSub(" Make bed !2 ", "Bedroom")).toMatchObject({ title: "Make bed", priority: 2, section: "Bedroom" });
+    expect(newSub("Read #3")).not.toHaveProperty("priority");
+    expect(newSub("!1")).toMatchObject({ title: "!1" });
+    expect(newSub("  ")).toBeNull();
+    const a: Subtask = { id: "a", title: "a", done: false, priority: 1, section: "Kitchen" };
+    expect(undraftSubs(draftSubs([a]))).toEqual([a]);
+  });
+
   it("renames, moves, and drops empty sections and blank subtasks", () => {
     const d = draftSubs([s("water"), s("brush", "Bathroom"), s("bed", "Bedroom")]);
     d.sections[0].name = " Washroom ";
@@ -143,6 +152,21 @@ describe("repeating", () => {
     expect(repeatLabel({ every: 3, unit: "day" })).toBe("Every 3 days");
     expect(repeatLabel({ every: 3, unit: "day", from: "done" })).toBe("3 days after done");
     expect(repeatLabel({ every: 1, unit: "week", from: "done" })).toBe("1 week after done");
+    expect(repeatEndLabel({ every: 1, unit: "day" })).toBe("");
+    expect(repeatEndLabel({ every: 1, unit: "day", count: 3 })).toBe("3 left");
+    expect(repeatEndLabel({ every: 1, unit: "day", until: "2027-01-05" })).toMatch(/^until .*5/);
+  });
+  it("ends on a date", () => {
+    const r = { every: 1, unit: "day" as const, until: "2026-12-22" };
+    expect(nextRepeat("2026-12-21", r, today)).toEqual({ due: "2026-12-22", repeat: r });
+    expect(nextRepeat("2026-12-22", r, "2026-12-22")).toBeNull();
+    expect(nextRepeat("2026-12-18", { ...r, from: "done" }, "2026-12-22")).toBeNull();
+  });
+  it("ends after a number of times", () => {
+    const r = { every: 1, unit: "week" as const, count: 2 };
+    const next = nextRepeat("2026-12-21", r, today);
+    expect(next).toEqual({ due: "2026-12-28", repeat: { ...r, count: 1 } });
+    expect(nextRepeat(next!.due, next!.repeat, "2026-12-28")).toBeNull();
   });
 });
 describe("splitPasted", () => {

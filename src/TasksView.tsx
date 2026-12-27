@@ -7,8 +7,9 @@ import {
 } from "./filters";
 import {
   allTags, cleanTag, dueLabel, hasTag, inTag, parentTag, parseTask, scheduleIndex, searchTasks, splitPasted, tagColor, tagTree, taskText,
-  draftSubs, groupSubs, undraftSubs, PRIORITY_LABEL, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type SubDraft, type Subtask, type Task, type TaskApi,
+  draftSubs, groupSubs, newSub, undraftSubs, PRIORITY_LABEL, repeatEndLabel, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type SubDraft, type Subtask, type Task, type TaskApi,
 } from "./tasks";
+import { EndPicker, endOf } from "./RepeatPicker";
 import { newId } from "./store";
 import { ColorPicker } from "./ColorPicker";
 import { usePalette } from "./palette";
@@ -640,7 +641,7 @@ function AddTask({ filter, defaultDue, onAdd }: {
       <button type="button" className={`prio-pick${shownPrio ? ` p${shownPrio}` : ""}`}
         title={`Priority: ${shownPrio ? PRIORITY_LABEL[shownPrio] : "none"} (or type !1, !2, !3)`}
         aria-label={`Priority: ${shownPrio ? PRIORITY_LABEL[shownPrio] : "none"}`}
-        onClick={() => setPrio((p) => (p === undefined ? 1 : p === 3 ? undefined : ((p + 1) as Priority)))}>
+        onClick={() => setPrio(nextPrio)}>
         {shownPrio ? `!${shownPrio}` : "⚑"}
       </button>
       <label className={`due-pick${effectiveDue ? " set" : ""}`} title="Due date">
@@ -703,17 +704,30 @@ type Draft = {
 /** `adding`: what's typed in each section's add box, by section id ("" = no section). */
 type SubEditing = SubDraft & { adding: Record<string, string> };
 
+/** Tapping a flag: none, high, medium, low, none. */
+const nextPrio = (p?: Priority) => (p === undefined ? 1 : p === 3 ? undefined : ((p + 1) as Priority));
+
 /** Turn what's typed in a section's add box into a subtask. */
 function addTyped(d: SubEditing, section: string): SubEditing {
-  const title = d.adding[section]?.trim();
-  if (!title) return d;
-  const x: Subtask = { id: newId(), title, done: false };
-  if (section) x.section = section;
+  const x = newSub(d.adding[section] ?? "", section);
+  if (!x) return d;
   return { ...d, subs: [...d.subs, x], adding: { ...d.adding, [section]: "" } };
 }
 
+/** The set with `x` added, or removed if it was in it. */
+const flip = (set: ReadonlySet<string>, x: string): ReadonlySet<string> => {
+  const next = new Set(set);
+  if (!next.delete(x)) next.add(x);
+  return next;
+};
+
 /** The subtasks part of the edit form: rename, move between sections, add, remove. */
-function SubEdit({ value: d, onChange }: { value: SubEditing; onChange: (d: SubEditing) => void }) {
+function SubEdit({ value: d, onChange, closed: closedNames }: {
+  value: SubEditing; onChange: (d: SubEditing) => void;
+  /** Names of the sections collapsed in the list: they start collapsed here too. */
+  closed: ReadonlySet<string>;
+}) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set(d.sections.filter((s) => closedNames.has(s.name)).map((s) => s.id)));
   const [newSection, setNewSection] = useState("");
   const [fresh, setFresh] = useState(""); // section just added: type its first subtask
   const change = (id: string, c: Partial<Subtask>) => onChange({ ...d, subs: d.subs.map((y) => (y.id === id ? { ...y, ...c } : y)) });
@@ -735,16 +749,27 @@ function SubEdit({ value: d, onChange }: { value: SubEditing; onChange: (d: SubE
         <div key={s.id} className="sub-group">
           {s.id && (
             <div className="sub-row">
+              <button type="button" className="sub-fold" aria-expanded={!closed.has(s.id)}
+                aria-label={`${closed.has(s.id) ? "Show" : "Hide"} subtasks in ${s.name || "Untitled"}`}
+                onClick={() => setClosed((c) => flip(c, s.id))}>
+                <span className="sub-caret" aria-hidden />
+              </button>
               <input className="sub-input sub-head" value={s.name} aria-label="Section name"
                 onChange={(e) => onChange({ ...d, sections: d.sections.map((y) => (y.id === s.id ? { ...y, name: e.target.value } : y)) })} />
               <button type="button" className="task-x" aria-label={`Remove section ${s.name}`} title="Remove section (keeps its subtasks)"
                 onClick={() => removeSection(s.id)}>✕</button>
             </div>
           )}
-          {d.subs.filter((x) => (x.section ?? "") === s.id).map((x) => (
+          {!closed.has(s.id) && d.subs.filter((x) => (x.section ?? "") === s.id).map((x) => (
             <div key={x.id} className="sub-row">
-              <Check done={x.done} label={x.title || "Subtask"} onToggle={() => change(x.id, { done: !x.done })} />
+              <Check done={x.done} priority={x.priority} label={x.title || "Subtask"} onToggle={() => change(x.id, { done: !x.done })} />
               <input className="sub-input" value={x.title} aria-label="Subtask" onChange={(e) => change(x.id, { title: e.target.value })} />
+              <button type="button" className={`prio-pick sub-prio${x.priority ? ` p${x.priority}` : ""}`}
+                title={`Priority: ${x.priority ? PRIORITY_LABEL[x.priority] : "none"}`}
+                aria-label={`Priority of ${x.title || "subtask"}: ${x.priority ? PRIORITY_LABEL[x.priority] : "none"}`}
+                onClick={() => change(x.id, { priority: nextPrio(x.priority) })}>
+                {x.priority ? `!${x.priority}` : "⚑"}
+              </button>
               {d.sections.length > 0 && (
                 <select className="sub-move" value={s.id} aria-label={`Section for ${x.title || "subtask"}`} title="Move to a section"
                   onChange={(e) => change(x.id, { section: e.target.value || undefined })}>
@@ -756,14 +781,14 @@ function SubEdit({ value: d, onChange }: { value: SubEditing; onChange: (d: SubE
                 onClick={() => onChange({ ...d, subs: d.subs.filter((y) => y.id !== x.id) })}>✕</button>
             </div>
           ))}
-          <input className="sub-input add" placeholder="+ Add a subtask" value={d.adding[s.id] ?? ""} autoFocus={!!s.id && s.id === fresh}
+          {!closed.has(s.id) && <input className="sub-input add" placeholder="+ Add a subtask" value={d.adding[s.id] ?? ""} autoFocus={!!s.id && s.id === fresh}
             aria-label={s.name ? `New subtask in ${s.name}` : "New subtask"}
             onChange={(e) => onChange({ ...d, adding: { ...d.adding, [s.id]: e.target.value } })}
             onKeyDown={(e) => {
               if (e.key !== "Enter") return;
               e.preventDefault(); // add it, don't save yet
               onChange(addTyped(d, s.id));
-            }} />
+            }} />}
         </div>
       ))}
       <input className="sub-input add" placeholder="+ Add a section" value={newSection} aria-label="New section"
@@ -796,6 +821,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
 }) {
   const [edit, setEdit] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false); // subtasks shown under the row
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set()); // collapsed sections, by name
   useEffect(() => { if (reveal && task.subtasks?.length) setOpen(true); }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const form = useRef<HTMLFormElement>(null);
 
@@ -863,7 +889,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
             <button type="button" className="btn ghost small" onClick={() => openUrl(normalizeUrl(edit.url))}>Open</button>
           )}
         </div>
-        <SubEdit value={edit.subs} onChange={(subs) => setEdit({ ...edit, subs })} />
+        <SubEdit value={edit.subs} onChange={(subs) => setEdit({ ...edit, subs })} closed={closed} />
         <div className="task-edit-row">
           <label className="due-field">
             <span>Due</span>
@@ -883,8 +909,8 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
                 if (k === "custom") setEdit({ ...edit, custom: true, repeat: edit.repeat ?? { every: 3, unit: "day" } });
                 else {
                   const r = REPEATS.find((x) => x.key === k)?.r;
-                  // keep "after I finish it" when switching between presets
-                  setEdit({ ...edit, custom: false, repeat: r && edit.repeat?.from ? { ...r, from: edit.repeat.from } : r });
+                  // keep "after I finish it" and the end when switching between presets
+                  setEdit({ ...edit, custom: false, repeat: r && { ...r, ...(edit.repeat?.from ? { from: edit.repeat.from } : {}), ...endOf(edit.repeat) } });
                 }
               }}>
               {REPEATS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
@@ -926,6 +952,17 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
           </div>
         )}
         {edit.repeat && (
+          <div className="task-edit-row">
+            <div className="due-field repeat-ends">
+              <EndPicker from={edit.due || dateKey(new Date())} value={edit.repeat} field="repeat-select" number="repeat-n"
+                onChange={(end) => {
+                  const { until: _u, count: _c, ...rest } = edit.repeat!;
+                  setEdit({ ...edit, repeat: { ...rest, ...end } });
+                }} />
+            </div>
+          </div>
+        )}
+        {edit.repeat && (
           <p className="hint repeat-hint">
             {edit.repeat.from === "done"
               ? "The next one is due counting from the day you tick this off."
@@ -956,7 +993,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
   const meta: ReactNode[] = [];
   if (showDue && task.due && !task.done) meta.push(<DueChip key="due" due={task.due} time={task.dueTime} />);
   else if (!showDue && task.dueTime !== undefined && !task.done) meta.push(<span key="time" className="due-chip soon">{fmtTime(task.dueTime)}</span>);
-  if (task.repeat) meta.push(<span key="rep" className="repeat-chip" title="Repeats">🔁 {repeatLabel(task.repeat)}</span>);
+  if (task.repeat) meta.push(<span key="rep" className="repeat-chip" title="Repeats">🔁 {[repeatLabel(task.repeat), !task.done && repeatEndLabel(task.repeat)].filter(Boolean).join(", ")}</span>);
   if (task.url) meta.push(
     <button key="url" type="button" className="task-link" title={task.url} aria-label={`Open link for ${task.title}`}
       onClick={() => openUrl(task.url!)}>🔗 {linkHost(task.url)}</button>,
@@ -966,7 +1003,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
   if (subs.length) meta.unshift(
     <button key="subs" type="button" className={`sub-chip${open ? " open" : ""}${subs.every((x) => x.done) ? " all" : ""}`}
       aria-expanded={open} title={open ? "Hide subtasks" : "Show subtasks"} onClick={() => setOpen(!open)}>
-      ☑ {subs.filter((x) => x.done).length}/{subs.length}
+      ☑ {subs.filter((x) => x.done).length}/{subs.length}<span className="sub-caret" aria-hidden />
     </button>,
   );
   if (where) meta.push(<span key="where" style={{ display: "contents" }}>{where}</span>);
@@ -983,14 +1020,21 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
         <div className="sub-list">
           {groups.map(({ section, items }) => (
             <div key={section ?? ""} className="sub-group" role="group" aria-label={section ?? "Subtasks"}>
-              {section && <div className="sub-head">{section}</div>}
-              {items.map((x) => (
+              {section && (
+                <button type="button" className="sub-head" aria-expanded={!closed.has(section)}
+                  onClick={() => setClosed((c) => flip(c, section))}>
+                  <span className="sub-caret" aria-hidden />
+                  <span>{section}</span>
+                  <span className="sub-count">{items.filter((x) => x.done).length}/{items.length}</span>
+                </button>
+              )}
+              {!(section && closed.has(section)) && items.map((x) => (
                 <div key={x.id} className={`sub-row${x.done ? " done" : ""}`}>
-                  <Check done={x.done} label={x.title} onToggle={() => api.toggleSub(task.id, x.id)} />
+                  <Check done={x.done} priority={x.priority} label={x.title} onToggle={() => api.toggleSub(task.id, x.id)} />
                   <span>{x.title}</span>
                 </div>
               ))}
-              <QuickSub label={`New subtask for ${section ?? task.title}`} onAdd={(title) => api.addSub(task.id, title, section)} />
+              {!(section && closed.has(section)) && <QuickSub label={`New subtask for ${section ?? task.title}`} onAdd={(title) => api.addSub(task.id, title, section)} />}
             </div>
           ))}
         </div>

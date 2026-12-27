@@ -41,7 +41,8 @@ npm run build   # static build in dist/
   - Outlook: Settings → Calendar → Shared calendars → *Publish a calendar* → ICS link
 - **Repeating blocks**: in a block, pick a repeat: every day, every weekday,
   weekly, every 2 weeks, monthly on the date or on the 2nd Tuesday / last Friday, or
-  *Custom* (every N days/weeks/months, on chosen weekdays). Repeats show 🔁 and are
+  *Custom* (every N days/weeks/months, on chosen weekdays). It can end **Never**, **On date** or **After** N times
+  (counting the block you're on). Repeats show 🔁 and are
   filled in about six weeks ahead (further as you browse). They're ordinary blocks:
   push, shrink and drag them as usual. When you change or delete one, choose **Just
   this one** or **This and later**. Ones you moved or edited by hand keep their
@@ -121,9 +122,10 @@ Where they come from:
   its text, tags, due date and priority.
 - **Due times**: tap a task to give it a time as well as a date. Timed tasks sort
   first on their day and turn overdue once the time passes.
-- **On the plan view**, due tasks show up on their day: with a time as a half-hour
-  chip at that time, without one in the all-day row. Open tasks from past days
-  collect on today, with the day they were due. Tick them off right there.
+- **On the plan view**, due tasks show up on their day: with a time as a thin
+  chip at that time (the same height at any zoom), without one in the all-day row. Open tasks from past days
+  collect on today, with the day they were due. Tick them off right there,
+  or hide them all with the **Due tasks** button at the top.
   Two or more due at the same time (or on the same day without a time) collapse
   into "3 tasks due"; tap it to see and tick them.
   Tap a task on the plan, or its name inside a block, to show it in the tasks
@@ -132,7 +134,8 @@ Where they come from:
   it to open the checklist under the task, tick items and add more there. A repeat
   or a copy gets the same subtasks, unticked. *+ Add a section* groups them under
   a name (Bathroom, Bedroom…); the menu next to a subtask moves it to another
-  section. Removing a section keeps its subtasks.
+  section. Tap a section's name to collapse it. Subtasks can have a
+  priority: type !1, !2 or !3, or tap ⚑ next to one while editing. Removing a section keeps its subtasks.
 - **Filters**: *＋ New filter* in the sidebar (or *+ Filter* on any list, which starts
   from what's on screen). Add conditions on any property: tag, due date (overdue,
   today, this week, the next N days, before/on/after a date…), due time, priority,
@@ -161,7 +164,8 @@ Where they come from:
   and always after today. Un-ticking it takes the next one back.
   Choose **On schedule** (counts from the due date, e.g. rent on the 1st) or
   **After I finish it** (counts from the day you tick it off, e.g. water the plants
-  3 days after you last did).
+  3 days after you last did). It can end **Never**, **On date** (the last day one can be
+  due) or **After** N times (each one you tick off counts); the last one makes no next one.
 - **Priority**: type `!1` (high), `!2` (medium) or `!3` (low), or use the ⚑ button.
   The checkbox shows it in red, orange or blue, and higher priority sorts first.
 - **Side by side**, drag a task onto the plan and pick what to do: change the task's

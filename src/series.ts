@@ -11,7 +11,15 @@
 import type { Block } from "./engine";
 import type { DayUpdates } from "./store";
 
-export type RepeatRule = {
+/** When a repeat stops: after a day, after some number of times, or (neither) never. */
+export type RepeatEnd = {
+  /** Last day it can fall on, as a day key. */
+  until?: string;
+  /** How many times in all, counting the first. */
+  count?: number;
+};
+
+export type RepeatRule = RepeatEnd & {
   freq: "day" | "week" | "month";
   every: number;
   /** Daily: Monday to Friday only. */
@@ -33,7 +41,7 @@ export type Series = {
   end: number;
   /** First day, as a day key. */
   from: string;
-  /** Last day, if it stops. */
+  /** Last day, if it was cut short ("this and later"). The rule can have its own end too. */
   until?: string;
   rule: RepeatRule;
 };
@@ -62,10 +70,10 @@ const parts = (k: string) => k.split("-").map(Number);
 const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 const maxKey = (a: string, b: string) => (a > b ? a : b);
 
-/** Does the series have an occurrence on this day? */
+/** Does the series have an occurrence on this day? (Leaves out `count`, see lastDay.) */
 export function occurs(s: Pick<Series, "from" | "until" | "rule">, key: string): boolean {
-  if (key < s.from || (s.until && key > s.until)) return false;
   const r = s.rule;
+  if (key < s.from || (s.until && key > s.until) || (r.until && key > r.until)) return false;
   const n = Math.max(1, Math.floor(r.every) || 1);
   const wd = dow(key);
   switch (r.freq) {
@@ -89,6 +97,38 @@ export function occurs(s: Pick<Series, "from" | "until" | "rule">, key: string):
       return d === Math.min(d0, daysIn(y, m)); // the 31st falls on the last day of short months
     }
   }
+}
+
+/** The day a series that ends after some number of times has its last one, if that's by `limit`. */
+function countEnd({ from, rule }: Pick<Series, "from" | "rule">, limit: string): string | undefined {
+  if (!rule.count) return undefined;
+  // the block it was made from is the first one, even on a day the rule skips
+  let left = rule.count - 1;
+  if (left <= 0) return from;
+  for (let k = plusDays(from, 1); k <= limit; k = plusDays(k, 1)) {
+    if (occurs({ from, rule }, k) && --left === 0) return k;
+  }
+  return undefined;
+}
+
+/** The last day to fill, looking no further than `limit`. */
+export function lastDay(s: Pick<Series, "from" | "until" | "rule">, limit: string): string {
+  return [s.until, s.rule.until, countEnd(s, limit)].reduce<string>((a, b) => (b && b < a ? b : a), limit);
+}
+
+/**
+ * The rule as seen from one occurrence, which is what "this and later" starts
+ * from: the count is what's left, and a series that was cut short ends there.
+ */
+export function ruleFrom(s: Pick<Series, "from" | "until" | "rule">, key: string): RepeatRule {
+  const { until, count, ...rule } = s.rule;
+  const cut = s.until && !(until && until <= s.until) && !countEnd(s, s.until) ? s.until : undefined;
+  const end = cut ?? until;
+  if (end) return { ...rule, until: maxKey(end, key) }; // one dragged past the end is still the last
+  if (!count) return rule;
+  let before = 0;
+  for (let k = s.from; k < key; k = plusDays(k, 1)) if (k === s.from || occurs(s, k)) before++;
+  return { ...rule, count: Math.max(1, count - before) };
 }
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -183,7 +223,7 @@ export function plan(
   // 2. fill
   for (const s of all) {
     const start = st.filled[s.id] ? plusDays(st.filled[s.id], 1) : s.from;
-    const end = s.until && s.until < until ? s.until : until;
+    const end = lastDay(s, until);
     if (end < start) continue;
     for (let k = start; k <= end; k = plusDays(k, 1)) {
       if (!occurs(s, k)) continue;

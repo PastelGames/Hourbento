@@ -15,7 +15,8 @@ import { dateKey, fmtTime, newId, type DayUpdates } from "./store";
 export type { DayEvent };
 
 const SNAP = 15;
-const TASK_MIN = 30; // a due task is drawn as half an hour, like Google Calendar
+const TASK_PX = 20; // a due task is one thin line, however far the hours are zoomed
+const TITLE_PX = 32; // about how far down a block its title reaches
 const LONG_PRESS_MS = 280;
 const TAP_SLOP = 8;
 const EDGE = 48; // auto-scroll zone, px
@@ -53,6 +54,8 @@ type Props = {
   onOpenEvent: (e: DayEvent) => void;
   onPickDay?: (d: Date) => void;
   tasks?: Record<string, Task>;
+  /** Show due tasks (in the all-day row and at their times). Checklists in blocks always show. */
+  showDue?: boolean;
   onToggleTask?: (id: string) => void;
   /** The selected blocks; null when not selecting. */
   selected: ReadonlySet<string> | null;
@@ -107,7 +110,7 @@ export function timedFor(day: Day): Timed[] {
     });
 }
 
-export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, onToggleTask, onOpenTask, onSetTaskTime, selected, onSelect }: Props) {
+export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPickDay, tasks = {}, showDue = true, onToggleTask, onOpenTask, onSetTaskTime, selected, onSelect }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<Drag | null>(null);
@@ -135,6 +138,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
     return true;
   });
   const pxPerMin = hourPx / 60;
+  const taskMin = TASK_PX / pxPerMin; // the time a due task covers at this zoom
 
   const todayKey = dateKey(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -463,7 +467,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
   // Tasks due on each day: without a time in the all-day row, with a time as a
   // marker on the timeline. Open tasks from past days move to today as overdue:
   // the timed ones at their time, the rest in the all-day row.
-  const allTasks = Object.values(tasks);
+  const allTasks = showDue ? Object.values(tasks) : [];
   const due = days.map((day) => {
     // past days keep what got done
     const on = allTasks.filter((t) => t.due === day.key && (t.done || day.key >= todayKey));
@@ -536,8 +540,8 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
           const layout = lanes([...shown, ...timed[i]]);
           const isToday = day.key === todayKey;
           const marks = [...due[i].timed].map(([time, ts]) => {
-            const start = Math.min(time, 24 * 60 - TASK_MIN);
-            return { id: `due-${time}`, start, end: start + TASK_MIN, time, ts };
+            const start = Math.min(time, 24 * 60 - taskMin);
+            return { id: `due-${time}`, start, end: start + taskMin, time, ts };
           });
           const markLanes = lanes(marks);
           return (
@@ -565,7 +569,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                 const l = markLanes.get(id)!;
                 // over a block or event it takes the right side, so their titles stay readable
                 const under = [...shown, ...timed[i]].filter((b) => b.start < l.to && b.end > l.from);
-                const nearTop = (b: Span) => b.start + TASK_MIN > l.from;
+                const nearTop = (b: Span) => b.start + TITLE_PX / pxPerMin > l.from;
                 // week columns are narrow: only leave that much room where there's a title to show
                 const left = !under.length ? 0 : !week ? 45 : under.some(nearTop) ? 30 : 12;
                 const linkBelow = shown.some((b) => b.url && b.start < l.to && b.end > l.from && nearTop(b));
@@ -575,7 +579,7 @@ export function Timeline({ days, mode, week, onChange, onOpen, onOpenEvent, onPi
                   <div key={id} className="due-mark"
                     style={{
                       top: start * pxPerMin,
-                      height: TASK_MIN * pxPerMin,
+                      height: TASK_PX,
                       left: `calc(${left + l.lane * w}% - ${(gap * l.lane) / l.of}px)`,
                       width: `calc(${w}% - ${gap / l.of}px)`,
                     }}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./engine";
-import { emptyState, markEdited, nthOf, occurs, plan, ruleLabel, adoptWeek, type RepeatRule, type Series } from "./series";
+import { emptyState, lastDay, markEdited, nthOf, occurs, plan, ruleFrom, ruleLabel, adoptWeek, type RepeatRule, type Series } from "./series";
 
 const s = (rule: RepeatRule, from = "2026-12-21", extra: Partial<Series> = {}): Series =>
   ({ id: "s1", title: "Gym", color: "1", start: 420, end: 480, from, rule, ...extra });
@@ -37,6 +37,41 @@ describe("rules", () => {
     expect(ruleLabel({ freq: "month", every: 1 }, "2026-12-15")).toBe("Monthly on day 15");
     expect(ruleLabel({ freq: "month", every: 1, nth: -1, nthDow: 5 }, "2026-12-25")).toBe("Monthly on the last Friday");
     expect(nthOf("2026-12-22")).toEqual({ nth: 4, last: false, dow: 2 });
+  });
+});
+
+describe("ends", () => {
+  const far = "2027-12-31";
+  const daily: RepeatRule = { freq: "day", every: 1 };
+  it("stops on a date", () => {
+    const r = plan({ ...emptyState(), list: [s({ ...daily, until: "2026-12-23" })] }, store({}), "2026-12-21", far);
+    expect(Object.keys(r.updates)).toEqual(["2026-12-21", "2026-12-22", "2026-12-23"]);
+  });
+  it("stops after a number of times, also when filled bit by bit", () => {
+    const st = { ...emptyState(), list: [s({ freq: "week", every: 1, days: [1, 4], count: 3 })] };
+    const a = plan(st, store({}), "2026-12-21", "2026-12-25");
+    expect(Object.keys(a.updates)).toEqual(["2026-12-21", "2026-12-24"]);
+    const b = plan(a.state, store(a.updates), "2026-12-21", far);
+    expect(Object.keys(b.updates)).toEqual(["2026-12-28"]);
+    expect(plan(b.state, store({}), "2026-12-21", far).updates).toEqual({});
+  });
+  it("counts the first block even on a day the rule skips", () => {
+    // from a Monday, on Tuesdays
+    expect(lastDay(s({ freq: "week", every: 1, days: [2], count: 3 }), far)).toBe("2026-12-29");
+    expect(lastDay(s({ ...daily, count: 1 }), far)).toBe("2026-12-21");
+  });
+  it("seen from a later one, counts what's left", () => {
+    const x = s({ ...daily, count: 5 });
+    expect(ruleFrom(x, "2026-12-21")).toEqual({ ...daily, count: 5 });
+    expect(ruleFrom(x, "2026-12-23")).toEqual({ ...daily, count: 3 });
+    expect(ruleFrom(x, "2027-02-01")).toEqual({ ...daily, count: 1 }); // dragged past the end
+  });
+  it("seen from one in a series that was cut short, ends there", () => {
+    const cut = { until: "2026-12-24" };
+    expect(ruleFrom(s(daily, undefined, cut), "2026-12-22")).toEqual({ ...daily, until: "2026-12-24" });
+    expect(ruleFrom(s({ ...daily, count: 9 }, undefined, cut), "2026-12-22")).toEqual({ ...daily, until: "2026-12-24" });
+    expect(ruleFrom(s({ ...daily, count: 3 }, undefined, cut), "2026-12-22")).toEqual({ ...daily, count: 2 });
+    expect(ruleFrom(s({ ...daily, until: "2026-12-23" }, undefined, cut), "2026-12-22")).toEqual({ ...daily, until: "2026-12-23" });
   });
 });
 

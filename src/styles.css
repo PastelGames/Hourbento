@@ -618,13 +618,13 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
 
 /* due tasks on the plan, like Google Calendar: solid chips with a round tick.
-   Timed ones start at their time and are half an hour tall. */
+   Timed ones start at their time and stay one line tall at any zoom. */
 :root { --task: #4285f4; --task-ink: #ffffff; } /* set from the 🎨 sheet, see taskVars */
 .due-mark { position: absolute; z-index: 5; margin-top: 1px; padding-bottom: 1px; }
 .task-chip, .due-group-btn {
   display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
-  padding: 3px 8px 3px 6px; border: 0; border-radius: var(--block-radius);
-  background: var(--task); color: var(--task-ink); font-size: 12.5px; font-weight: 600; line-height: 18px;
+  height: 20px; padding: 0 8px 0 5px; border: 0; border-radius: var(--block-radius);
+  background: var(--task); color: var(--task-ink); font-size: 12px; font-weight: 600; line-height: 18px;
 }
 .task-chip { cursor: pointer; }
 .due-mark .task-chip, .due-mark .due-group, .due-mark .due-group-btn { width: 100%; height: 100%; }
@@ -632,22 +632,22 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .due-mark .task-chip, .due-mark .due-group-btn { box-shadow: 0 0 0 1px var(--surface); }
 .task-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-chip .check {
-  position: relative; width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--task-ink); background: transparent;
+  position: relative; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--task-ink); background: transparent;
 }
 .task-chip .check::after { content: ""; position: absolute; inset: -7px; }
 .task-chip .check.on { background: var(--task-ink); }
-.task-chip .check svg { width: 10px; height: 10px; stroke: var(--task); stroke-width: 2.8; }
+.task-chip .check svg { width: 9px; height: 9px; stroke: var(--task); stroke-width: 2.8; }
 .task-chip.done, .due-group.done .due-group-btn { --task-ink: var(--text); background: color-mix(in srgb, var(--task) 40%, var(--surface)); }
 .task-chip.done .check svg, .task-chip.done .check.on[class*=" p"] svg { stroke: var(--surface); }
 .task-chip.done .task-chip-title { text-decoration: line-through; }
-.week .task-chip, .week .due-group-btn { font-size: 11.5px; gap: 4px; padding: 2px 4px; }
+.week .task-chip, .week .due-group-btn { font-size: 11.5px; gap: 4px; padding: 0 4px; }
 .week .allday-items .task-chip, .week .allday-items .due-group-btn { width: 100%; }
 
 /* several tasks due at once: "3 tasks due" */
 .due-group { position: relative; min-width: 0; max-width: 100%; pointer-events: auto; }
 .due-group-btn { cursor: pointer; }
 .due-group-count {
-  flex: none; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; display: grid; place-items: center;
+  flex: none; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; display: grid; place-items: center;
   background: var(--task-ink); color: var(--task); font-size: 11px; font-weight: 800;
 }
 .due-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -693,7 +693,21 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .sub-group { display: flex; flex-direction: column; gap: 1px; }
 .sub-group + .sub-group { margin-top: 6px; }
 .sub-head { font-size: 12.5px; font-weight: 700; color: var(--muted); }
-div.sub-head { padding: 3px 0; }
+button.sub-head {
+  display: flex; align-items: center; gap: 6px; padding: 5px 0; border: 0; background: transparent;
+  font-family: inherit; text-align: left; cursor: pointer;
+}
+button.sub-head:hover { color: var(--text); }
+.sub-count { font-weight: 600; opacity: 0.75; }
+.sub-fold {
+  flex: none; width: 24px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+}
+.sub-caret {
+  display: inline-block; flex: none; width: 7px; height: 7px; margin: 0 3px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg); transition: transform 0.15s;
+}
+.sub-chip .sub-caret { width: 6px; height: 6px; margin: 0 1px 0 7px; }
+[aria-expanded="false"] > .sub-caret { transform: rotate(-45deg); }
 .sub-move {
   max-width: 110px; border: 0; background: transparent; font: inherit; font-size: 12px; color: var(--muted);
   padding: 3px 4px; border-radius: 8px; cursor: pointer; text-overflow: ellipsis;
@@ -743,6 +757,7 @@ div.sub-head { padding: 3px 0; }
   color: var(--text); font: inherit; font-size: 13px; padding: 0 6px;
 }
 .repeat-n { width: 56px; }
+.repeat-ends { flex-wrap: wrap; }
 .repeat-hint { margin: -2px 2px 0; font-size: 12px; }
 
 /* priority: the checkbox wears the colour */
@@ -769,6 +784,8 @@ div.sub-head { padding: 3px 0; }
 .prio-pick.p1 { color: var(--p1); background: color-mix(in srgb, var(--p1) 14%, var(--surface)); }
 .prio-pick.p2 { color: var(--p2); background: color-mix(in srgb, var(--p2) 14%, var(--surface)); }
 .prio-pick.p3 { color: var(--p3); background: color-mix(in srgb, var(--p3) 14%, var(--surface)); }
+.prio-pick.sub-prio { width: 26px; min-width: 26px; height: 26px; padding: 0; border-radius: 8px; font-size: 11.5px; }
+.prio-pick.sub-prio:not(.p1, .p2, .p3) { background: transparent; opacity: 0.6; }
 .prio-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
 .prio-seg button {
   height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; font-size: 12.5px; color: var(--muted);
@@ -968,10 +985,11 @@ div.sub-head { padding: 3px 0; }
 /* repeating blocks */
 .repeat-pick { display: flex; flex-direction: column; gap: 8px; }
 .repeat-row { display: flex; align-items: center; gap: 8px; }
-.repeat-row select.field { flex: 1; height: 38px; }
+.repeat-row select.field { flex: 1; height: 38px; padding-block: 0; }
 .repeat-custom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; color: var(--muted); padding-left: 28px; }
 .repeat-custom input.field { width: 64px; height: 34px; padding: 0 8px; }
-.repeat-custom select.field { width: auto; height: 34px; }
+.repeat-custom input.field[type="date"] { width: auto; }
+.repeat-custom select.field { width: auto; height: 34px; padding: 0 6px; }
 .repeat-days { display: inline-flex; gap: 3px; }
 .repeat-days button {
   width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface);

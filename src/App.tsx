@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_BOUNDS, insertBlock, type Block, type Mode } from "./engine";
 import { Editor } from "./Editor";
-import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useView, useWide, type Panes } from "./store";
+import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useShowDue, useView, useWide, type Panes } from "./store";
 import { Timeline, timedFor, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
@@ -10,6 +10,7 @@ import { PaletteContext, taskVars, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
 import { useSeries } from "./useSeries";
 import type { RepeatInfo } from "./Editor";
+import { ruleFrom } from "./series";
 import { useUndo } from "./undo";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
@@ -80,6 +81,7 @@ export default function App() {
   const pins = useTagPrefs();
   const savedFilters = useSavedFilters();
   const [panesPref, setPanes] = usePanes();
+  const [showDue, setShowDue] = useShowDue();
   const canSplit = useWide(960);
   // side by side needs room; on a narrow window "both" shows the time blocks
   const panes: Panes = panesPref === "both" && !canSplit ? "plan" : panesPref;
@@ -120,10 +122,10 @@ export default function App() {
   const upcomingReminders = useReminders(remindPrefs, taskList, flatSoon);
 
   /** How the open block repeats, for the editor. */
-  const repeatInfo = (sid?: string): RepeatInfo => {
+  const repeatInfo = (sid: string | undefined, key: string): RepeatInfo => {
     if (!sid) return { kind: "none" };
     const s = series.state?.list.find((x) => x.id === sid);
-    return s ? { kind: "series", rule: s.rule, from: s.from } : { kind: "none" };
+    return s ? { kind: "series", rule: ruleFrom(s, key), from: s.from } : { kind: "none" };
   };
 
   // undo (Ctrl/Cmd+Z or the button): go to the day it changed if that's off screen
@@ -240,6 +242,9 @@ export default function App() {
         {showPlan && <button className={`chip select-chip${selected ? " on" : ""}`} aria-pressed={!!selected}
           title="Pick several blocks and move them together (or Shift-click them)"
           onClick={() => setSelected(selected ? null : new Set())}>Select</button>}
+        {showPlan && <button className={`chip select-chip${showDue ? " on" : ""}`} aria-pressed={showDue}
+          title={showDue ? "Hide due tasks on the plan" : "Show due tasks on the plan"}
+          onClick={() => setShowDue(!showDue)}>Due tasks</button>}
       </header>
 
       <div className="panes">
@@ -248,8 +253,11 @@ export default function App() {
           onChange={store.setDays} selected={selected} onSelect={setSelected}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
-          tasks={tasks.tasks} onToggleTask={tasks.toggle} onOpenTask={openTask}
-          onSetTaskTime={(id, due, dueTime) => tasks.updateMany([id], (t) => ({ ...t, due, dueTime }))}
+          tasks={tasks.tasks} showDue={showDue} onToggleTask={tasks.toggle} onOpenTask={openTask}
+          onSetTaskTime={(id, due, dueTime) => {
+            tasks.updateMany([id], (t) => ({ ...t, due, dueTime }));
+            setShowDue(true); // or it would vanish where it was dropped
+          }}
           onPickDay={(d) => { setDate(d); setView("day"); }} />
       </main>}
       {showTaskPane && (
@@ -279,7 +287,7 @@ export default function App() {
 
       {open && openBlock && (
         <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate} onOpenTask={openTask}
-          dayKey={open.key} repeat={repeatInfo(openBlock.series)}
+          dayKey={open.key} repeat={repeatInfo(openBlock.series, open.key)}
           pomo={{
             logged: !!pomo.blockLog(openBlock.id, open.key),
             onFocus: (b) => {
