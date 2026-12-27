@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as db from "./db";
 import { syncOnce, type Remote, type Row, type Upload } from "./sync";
+
+/** Vitest's jsdom window. */
+declare const jsdom: { window: Window };
 
 /** An in-memory server with the same newest-wins rule as put_kv. */
 function fakeServer() {
@@ -47,6 +50,8 @@ const blk = (title: string) => [{ id: title, title, start: 540, end: 600, color:
 
 describe("sync", () => {
   beforeEach(() => {
+    // Newer Node has a localStorage of its own (undefined without a flag) that hides jsdom's
+    vi.stubGlobal("localStorage", jsdom.window.localStorage);
     localStorage.clear();
     db._reset();
   });
