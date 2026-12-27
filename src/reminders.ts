@@ -3,7 +3,7 @@
 
 import type { Block } from "./engine";
 import { addDays, dateKey, fmtTime } from "./store";
-import type { Task } from "./tasks";
+import { blockTasks, type Task } from "./tasks";
 
 /** Minutes before; 0 = when it starts; null = off. */
 export type Lead = number | null;
@@ -47,6 +47,7 @@ export function upcoming(
   if (!prefs.on) return [];
   const out: Reminder[] = [];
   const open = tasks.filter((t) => !t.done);
+  const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
 
   for (let i = 0; i < days; i++) {
     const day = addDays(now, i);
@@ -59,7 +60,7 @@ export function upcoming(
         // a block that carries straight on from one with the same name isn't a new start
         const prev = blocks[j - 1];
         if (prev && prev.end === b.start && prev.title.trim() && prev.title.trim() === b.title.trim()) return;
-        const left = (b.taskIds ?? []).filter((id) => open.some((t) => t.id === id)).length;
+        const left = blockTasks(b, byId, key, now).filter((t) => !t.done).length;
         out.push({
           id: `b:${key}:${b.id}:${b.start}:${lead}`,
           at: at(day, b.start - lead),

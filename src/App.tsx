@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_BOUNDS, insertBlock, type Block, type Mode } from "./engine";
 import { Editor } from "./Editor";
-import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useView, useWide, type Panes } from "./store";
+import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useShowDue, useView, useWide, type Panes } from "./store";
 import { Timeline, timedFor, type Day, type DayEvent } from "./Timeline";
 import { useCalendars, useRangeEvents } from "./calendar";
 import { Calendars } from "./Calendars";
@@ -10,10 +10,11 @@ import { PaletteContext, taskVars, usePalettes } from "./palette";
 import { Palettes } from "./Palettes";
 import { useSeries } from "./useSeries";
 import type { RepeatInfo } from "./Editor";
+import { ruleFrom } from "./series";
 import { useUndo } from "./undo";
 import { useAccount } from "./cloud";
 import { Account, statusText } from "./Account";
-import { TagColorContext, useTagPrefs, useTasks } from "./tasks";
+import { blockTasks, rootId, TagColorContext, useTagPrefs, useTasks } from "./tasks";
 import { TasksView } from "./TasksView";
 import { useSavedFilters } from "./filters";
 import { unlinked } from "./series";
@@ -80,6 +81,7 @@ export default function App() {
   const pins = useTagPrefs();
   const savedFilters = useSavedFilters();
   const [panesPref, setPanes] = usePanes();
+  const [showDue, setShowDue] = useShowDue();
   const canSplit = useWide(960);
   // side by side needs room; on a narrow window "both" shows the time blocks
   const panes: Panes = panesPref === "both" && !canSplit ? "plan" : panesPref;
@@ -120,10 +122,10 @@ export default function App() {
   const upcomingReminders = useReminders(remindPrefs, taskList, flatSoon);
 
   /** How the open block repeats, for the editor. */
-  const repeatInfo = (sid?: string): RepeatInfo => {
+  const repeatInfo = (sid: string | undefined, key: string): RepeatInfo => {
     if (!sid) return { kind: "none" };
     const s = series.state?.list.find((x) => x.id === sid);
-    return s ? { kind: "series", rule: s.rule, from: s.from } : { kind: "none" };
+    return s ? { kind: "series", rule: ruleFrom(s, key), from: s.from } : { kind: "none" };
   };
 
   // undo (Ctrl/Cmd+Z or the button): go to the day it changed if that's off screen
@@ -136,6 +138,13 @@ export default function App() {
   const go = (n: number) => setDate(addDays(date, n * (week ? 7 : 1)));
   const inView = days.some((d) => d.key === todayKey);
 
+  /** The block with that day's tasks themselves, for when it stops being part of a series. */
+  const onItsOwn = (b: Block, key: string): Block =>
+    b.taskIds ? { ...b, taskIds: blockTasks(b, tasks.tasks, key).map((t) => t.id) } : b;
+  /** The block with tasks as a series keeps them: by the first of each repeating task. */
+  const forSeries = (b: Block): Block =>
+    b.taskIds ? { ...b, taskIds: b.taskIds.map((id) => (tasks.tasks[id] ? rootId(tasks.tasks[id]) : id)) } : b;
+
   /** Save the open block as edited, put a copy right after it, and open the copy.
    *  Always pushes: a copy shouldn't squash the plans after it. */
   const duplicate = (b: Block) => {
@@ -143,7 +152,7 @@ export default function App() {
     const len = b.end - b.start;
     // after it if it fits before midnight, otherwise just before it
     const start = b.end + len <= 24 * 60 ? b.end : Math.max(0, b.start - len);
-    const copy: Block = { ...unlinked(b), id: newId(), start, end: start + len };
+    const copy: Block = { ...unlinked(onItsOwn(b, open.key)), id: newId(), start, end: start + len };
     const day = days.find((d) => d.key === open.key);
     const others = store.get(open.key).map((x) => (x.id === b.id ? b : x));
     store.setDays({ [open.key]: insertBlock(others, copy, "push", DEFAULT_BOUNDS, day ? timedFor(day) : []) });
@@ -240,6 +249,9 @@ export default function App() {
         {showPlan && <button className={`chip select-chip${selected ? " on" : ""}`} aria-pressed={!!selected}
           title="Pick several blocks and move them together (or Shift-click them)"
           onClick={() => setSelected(selected ? null : new Set())}>Select</button>}
+        {showPlan && <button className={`chip select-chip${showDue ? " on" : ""}`} aria-pressed={showDue}
+          title={showDue ? "Hide due tasks on the plan" : "Show due tasks on the plan"}
+          onClick={() => setShowDue(!showDue)}>Due tasks</button>}
       </header>
 
       <div className="panes">
@@ -248,8 +260,11 @@ export default function App() {
           onChange={store.setDays} selected={selected} onSelect={setSelected}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}
-          tasks={tasks.tasks} onToggleTask={tasks.toggle} onOpenTask={openTask}
-          onSetTaskTime={(id, due, dueTime) => tasks.updateMany([id], (t) => ({ ...t, due, dueTime }))}
+          tasks={tasks.tasks} showDue={showDue} onToggleTask={tasks.toggle} onOpenTask={openTask}
+          onSetTaskTime={(id, due, dueTime) => {
+            tasks.updateMany([id], (t) => ({ ...t, due, dueTime }));
+            setShowDue(true); // or it would vanish where it was dropped
+          }}
           onPickDay={(d) => { setDate(d); setView("day"); }} />
       </main>}
       {showTaskPane && (
@@ -279,7 +294,7 @@ export default function App() {
 
       {open && openBlock && (
         <Editor key={open.id} block={openBlock} tasks={tasks} onClose={close} onDuplicate={duplicate} onOpenTask={openTask}
-          dayKey={open.key} repeat={repeatInfo(openBlock.series)}
+          dayKey={open.key} repeat={repeatInfo(openBlock.series, open.key)}
           pomo={{
             logged: !!pomo.blockLog(openBlock.id, open.key),
             onFocus: (b) => {
@@ -293,8 +308,8 @@ export default function App() {
           onSave={(b, scope) => {
             const put = (nb: typeof b) => store.setDays({ [open.key]: store.get(open.key).map((x) => (x.id === nb.id ? nb : x)) });
             if (!scope || scope.kind === "one") put(b);
-            else if (scope.kind === "make") series.repeat(b, open.key, scope.rule);
-            else series.changeFrom(b.series!, open.key, b, scope.rule);
+            else if (scope.kind === "make") series.repeat(forSeries(b), open.key, scope.rule);
+            else series.changeFrom(b.series!, open.key, scope.rule ? forSeries(b) : onItsOwn(b, open.key), scope.rule);
             close();
           }}
           onDelete={(scope) => {

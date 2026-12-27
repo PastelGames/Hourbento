@@ -93,6 +93,16 @@ export function usePanes() {
   return [panes, set] as const;
 }
 
+/** Whether due tasks show on the plan. Per device. */
+export function useShowDue() {
+  const [show, setState] = useState(() => localStorage.getItem("planner:show-due") !== "off");
+  const set = (on: boolean) => {
+    setState(on);
+    localStorage.setItem("planner:show-due", on ? "on" : "off");
+  };
+  return [show, set] as const;
+}
+
 /** True while the window is at least this wide. */
 export function useWide(px: number) {
   const q = `(min-width: ${px}px)`;
