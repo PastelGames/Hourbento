@@ -37,7 +37,43 @@ export type Task = {
 };
 
 export type Priority = 1 | 2 | 3;
-export type Subtask = { id: string; title: string; done: boolean };
+export type Subtask = {
+  id: string; title: string; done: boolean;
+  /** Name of the section it's listed under ("Bathroom"); none when unset. */
+  section?: string;
+};
+
+/** Subtasks by section: ones without a section first, then sections in the order they first appear. */
+export function groupSubs(subs: Subtask[]): { section?: string; items: Subtask[] }[] {
+  const out = new Map<string | undefined, Subtask[]>();
+  const loose = subs.filter((x) => !x.section);
+  if (loose.length) out.set(undefined, loose);
+  for (const x of subs) if (x.section) out.set(x.section, [...(out.get(x.section) ?? []), x]);
+  return [...out].map(([section, items]) => (section ? { section, items } : { items }));
+}
+
+/** Sections while editing: they have ids, so they can be renamed or empty. */
+export type SubDraft = { sections: { id: string; name: string }[]; subs: Subtask[] };
+
+/** Subtasks to edit; each one's `section` is now a section id. */
+export function draftSubs(subs: Subtask[]): SubDraft {
+  const sections = groupSubs(subs).flatMap((g) => (g.section ? [{ id: newId(), name: g.section }] : []));
+  const idOf = new Map(sections.map((s) => [s.name, s.id]));
+  return { sections, subs: subs.map((x) => (x.section ? { ...x, section: idOf.get(x.section) } : x)) };
+}
+
+/** Back to stored subtasks, in the order shown. Empty sections and blank subtasks go; a section without a name lets go of its subtasks. */
+export function undraftSubs({ sections, subs }: SubDraft): Subtask[] {
+  const nameOf = new Map(sections.map((s) => [s.id, s.name.trim()]));
+  const order = new Map(sections.map((s, i) => [s.id, i]));
+  const at = (x: Subtask) => (x.section ? order.get(x.section) ?? -1 : -1);
+  const named = [...subs].sort((a, b) => at(a) - at(b)).flatMap(({ section, ...x }) => {
+    const title = x.title.trim();
+    const name = section && nameOf.get(section);
+    return title ? [name ? { ...x, title, section: name } : { ...x, title }] : [];
+  });
+  return groupSubs(named).flatMap((g) => g.items);
+}
 /** Same subtasks, all unticked (for the next repeat or a copy). */
 const freshSubs = (s?: Subtask[]) => s?.map((x) => ({ ...x, id: newId(), done: false }));
 export type RepeatUnit = "day" | "weekday" | "week" | "month" | "year";
@@ -218,10 +254,12 @@ export function useTasks() {
   );
 
   const addSub = useCallback(
-    (id: string, title: string) => {
+    (id: string, title: string, section?: string) => {
       const t = db.read<Task | null>(taskKey(id), null);
       if (!t || t.deleted || !title.trim()) return;
-      put({ ...t, subtasks: [...(t.subtasks ?? []), { id: newId(), title: title.trim(), done: false }] });
+      const x: Subtask = { id: newId(), title: title.trim(), done: false };
+      if (section) x.section = section;
+      put({ ...t, subtasks: [...(t.subtasks ?? []), x] });
     },
     [put],
   );

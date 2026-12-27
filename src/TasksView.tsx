@@ -7,7 +7,7 @@ import {
 } from "./filters";
 import {
   allTags, cleanTag, dueLabel, hasTag, inTag, parentTag, parseTask, scheduleIndex, searchTasks, splitPasted, tagColor, tagTree, taskText,
-  PRIORITY_LABEL, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type Subtask, type Task, type TaskApi,
+  draftSubs, groupSubs, undraftSubs, PRIORITY_LABEL, repeatLabel, UNIT_WORD, type TagPrefsApi, type Priority, type Repeat, type RepeatUnit, type SubDraft, type Subtask, type Task, type TaskApi,
 } from "./tasks";
 import { newId } from "./store";
 import { ColorPicker } from "./ColorPicker";
@@ -697,8 +697,95 @@ const fromTime = (s: string) => { const [h, m] = s.split(":").map(Number); retur
 
 type Draft = {
   text: string; due: string; time: string; priority?: Priority; notes: string; url: string;
-  repeat?: Repeat; custom: boolean; subs: Subtask[]; newSub: string;
+  repeat?: Repeat; custom: boolean; subs: SubEditing;
 };
+
+/** `adding`: what's typed in each section's add box, by section id ("" = no section). */
+type SubEditing = SubDraft & { adding: Record<string, string> };
+
+/** Turn what's typed in a section's add box into a subtask. */
+function addTyped(d: SubEditing, section: string): SubEditing {
+  const title = d.adding[section]?.trim();
+  if (!title) return d;
+  const x: Subtask = { id: newId(), title, done: false };
+  if (section) x.section = section;
+  return { ...d, subs: [...d.subs, x], adding: { ...d.adding, [section]: "" } };
+}
+
+/** The subtasks part of the edit form: rename, move between sections, add, remove. */
+function SubEdit({ value: d, onChange }: { value: SubEditing; onChange: (d: SubEditing) => void }) {
+  const [newSection, setNewSection] = useState("");
+  const [fresh, setFresh] = useState(""); // section just added: type its first subtask
+  const change = (id: string, c: Partial<Subtask>) => onChange({ ...d, subs: d.subs.map((y) => (y.id === id ? { ...y, ...c } : y)) });
+  const removeSection = (id: string) => onChange({
+    ...d, sections: d.sections.filter((s) => s.id !== id),
+    subs: d.subs.map((y) => (y.section === id ? { ...y, section: undefined } : y)),
+  });
+  const addSection = () => {
+    const name = newSection.trim();
+    if (!name) return;
+    const id = newId();
+    onChange({ ...d, sections: [...d.sections, { id, name }] });
+    setFresh(id);
+    setNewSection("");
+  };
+  return (
+    <div className="sub-edit" role="group" aria-label="Subtasks">
+      {[{ id: "", name: "" }, ...d.sections].map((s) => (
+        <div key={s.id} className="sub-group">
+          {s.id && (
+            <div className="sub-row">
+              <input className="sub-input sub-head" value={s.name} aria-label="Section name"
+                onChange={(e) => onChange({ ...d, sections: d.sections.map((y) => (y.id === s.id ? { ...y, name: e.target.value } : y)) })} />
+              <button type="button" className="task-x" aria-label={`Remove section ${s.name}`} title="Remove section (keeps its subtasks)"
+                onClick={() => removeSection(s.id)}>✕</button>
+            </div>
+          )}
+          {d.subs.filter((x) => (x.section ?? "") === s.id).map((x) => (
+            <div key={x.id} className="sub-row">
+              <Check done={x.done} label={x.title || "Subtask"} onToggle={() => change(x.id, { done: !x.done })} />
+              <input className="sub-input" value={x.title} aria-label="Subtask" onChange={(e) => change(x.id, { title: e.target.value })} />
+              {d.sections.length > 0 && (
+                <select className="sub-move" value={s.id} aria-label={`Section for ${x.title || "subtask"}`} title="Move to a section"
+                  onChange={(e) => change(x.id, { section: e.target.value || undefined })}>
+                  <option value="">No section</option>
+                  {d.sections.map((o) => <option key={o.id} value={o.id}>{o.name || "Untitled"}</option>)}
+                </select>
+              )}
+              <button type="button" className="task-x" aria-label={`Remove subtask ${x.title}`}
+                onClick={() => onChange({ ...d, subs: d.subs.filter((y) => y.id !== x.id) })}>✕</button>
+            </div>
+          ))}
+          <input className="sub-input add" placeholder="+ Add a subtask" value={d.adding[s.id] ?? ""} autoFocus={!!s.id && s.id === fresh}
+            aria-label={s.name ? `New subtask in ${s.name}` : "New subtask"}
+            onChange={(e) => onChange({ ...d, adding: { ...d.adding, [s.id]: e.target.value } })}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault(); // add it, don't save yet
+              onChange(addTyped(d, s.id));
+            }} />
+        </div>
+      ))}
+      <input className="sub-input add" placeholder="+ Add a section" value={newSection} aria-label="New section"
+        onChange={(e) => setNewSection(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          addSection();
+        }} />
+    </div>
+  );
+}
+
+/** The add box in the checklist under a task. */
+function QuickSub({ label, onAdd }: { label: string; onAdd: (title: string) => void }) {
+  const [text, setText] = useState("");
+  return (
+    <input className="sub-input add" placeholder="+ Add a subtask" value={text} aria-label={label}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) { onAdd(text); setText(""); } }} />
+  );
+}
 
 export type SelectApi = { active: boolean; has: (id: string) => boolean; toggle: (id: string) => void };
 
@@ -709,14 +796,13 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
 }) {
   const [edit, setEdit] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false); // subtasks shown under the row
-  const [quick, setQuick] = useState("");
   useEffect(() => { if (reveal && task.subtasks?.length) setOpen(true); }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const form = useRef<HTMLFormElement>(null);
 
   const startEdit = () => setEdit({
     text: taskText(task), due: task.due ?? "", time: task.dueTime !== undefined ? toTime(task.dueTime) : "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "",
     repeat: task.repeat, custom: !!task.repeat && !REPEATS.some((x) => x.key === repeatKey(task.repeat)),
-    subs: task.subtasks ?? [], newSub: "",
+    subs: { ...draftSubs(task.subtasks ?? []), adding: {} },
   });
 
   const save = () => {
@@ -733,8 +819,8 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
         if (v) (next as Record<string, unknown>)[k] = v; else delete (next as Record<string, unknown>)[k];
       }
       if (due && edit.time) next.dueTime = fromTime(edit.time); else delete next.dueTime;
-      const subs = [...edit.subs, ...(edit.newSub.trim() ? [{ id: newId(), title: edit.newSub, done: false }] : [])]
-        .map((x) => ({ ...x, title: x.title.trim() })).filter((x) => x.title);
+      // keep anything still typed in an add box
+      const subs = undraftSubs(["", ...edit.subs.sections.map((x) => x.id)].reduce(addTyped, edit.subs));
       if (subs.length) next.subtasks = subs; else delete next.subtasks;
       api.update(next);
     }
@@ -777,25 +863,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
             <button type="button" className="btn ghost small" onClick={() => openUrl(normalizeUrl(edit.url))}>Open</button>
           )}
         </div>
-        <div className="sub-edit" aria-label="Subtasks">
-          {edit.subs.map((x, i) => (
-            <div key={x.id} className="sub-row">
-              <Check done={x.done} label={x.title || "Subtask"}
-                onToggle={() => setEdit({ ...edit, subs: edit.subs.map((y, j) => (j === i ? { ...y, done: !y.done } : y)) })} />
-              <input className="sub-input" value={x.title} aria-label="Subtask"
-                onChange={(e) => setEdit({ ...edit, subs: edit.subs.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)) })} />
-              <button type="button" className="task-x" aria-label={`Remove subtask ${x.title}`}
-                onClick={() => setEdit({ ...edit, subs: edit.subs.filter((_, j) => j !== i) })}>✕</button>
-            </div>
-          ))}
-          <input className="sub-input add" placeholder="+ Add a subtask" value={edit.newSub} aria-label="New subtask"
-            onChange={(e) => setEdit({ ...edit, newSub: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault(); // add it, don't save yet
-              if (edit.newSub.trim()) setEdit({ ...edit, subs: [...edit.subs, { id: newId(), title: edit.newSub.trim(), done: false }], newSub: "" });
-            }} />
-        </div>
+        <SubEdit value={edit.subs} onChange={(subs) => setEdit({ ...edit, subs })} />
         <div className="task-edit-row">
           <label className="due-field">
             <span>Due</span>
@@ -894,6 +962,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
       onClick={() => openUrl(task.url!)}>🔗 {linkHost(task.url)}</button>,
   );
   const subs = task.subtasks ?? [];
+  const groups = subs.length ? groupSubs(subs) : [{ section: undefined, items: subs }];
   if (subs.length) meta.unshift(
     <button key="subs" type="button" className={`sub-chip${open ? " open" : ""}${subs.every((x) => x.done) ? " all" : ""}`}
       aria-expanded={open} title={open ? "Hide subtasks" : "Show subtasks"} onClick={() => setOpen(!open)}>
@@ -912,15 +981,18 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
         onTitleClick={(e) => (e && (e.ctrlKey || e.metaKey) && sel ? sel.toggle(task.id) : startEdit())} />
       {open && !selecting && (
         <div className="sub-list">
-          {subs.map((x) => (
-            <div key={x.id} className={`sub-row${x.done ? " done" : ""}`}>
-              <Check done={x.done} label={x.title} onToggle={() => api.toggleSub(task.id, x.id)} />
-              <span>{x.title}</span>
+          {groups.map(({ section, items }) => (
+            <div key={section ?? ""} className="sub-group" role="group" aria-label={section ?? "Subtasks"}>
+              {section && <div className="sub-head">{section}</div>}
+              {items.map((x) => (
+                <div key={x.id} className={`sub-row${x.done ? " done" : ""}`}>
+                  <Check done={x.done} label={x.title} onToggle={() => api.toggleSub(task.id, x.id)} />
+                  <span>{x.title}</span>
+                </div>
+              ))}
+              <QuickSub label={`New subtask for ${section ?? task.title}`} onAdd={(title) => api.addSub(task.id, title, section)} />
             </div>
           ))}
-          <input className="sub-input add" placeholder="+ Add a subtask" value={quick} aria-label={`New subtask for ${task.title}`}
-            onChange={(e) => setQuick(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && quick.trim()) { api.addSub(task.id, quick); setQuick(""); } }} />
         </div>
       )}
     </>

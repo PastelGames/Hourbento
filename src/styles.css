@@ -690,6 +690,14 @@ button.tag-chip.on { background: var(--c-solid); color: var(--c-ink); }
 .sub-edit { display: flex; flex-direction: column; gap: 1px; padding: 4px 8px; border-radius: 12px; background: var(--surface); }
 .sub-edit .sub-row .task-x { opacity: 0.6; }
 .sub-edit .sub-input:focus { background: var(--surface-2); }
+.sub-group { display: flex; flex-direction: column; gap: 1px; }
+.sub-group + .sub-group { margin-top: 6px; }
+.sub-head { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+div.sub-head { padding: 3px 0; }
+.sub-move {
+  max-width: 110px; border: 0; background: transparent; font: inherit; font-size: 12px; color: var(--muted);
+  padding: 3px 4px; border-radius: 8px; cursor: pointer; text-overflow: ellipsis;
+}
 
 /* selecting several tasks */
 .select-box {
