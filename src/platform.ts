@@ -30,6 +30,16 @@ export function normalizeUrl(raw: string) {
   return `https://${s}`;
 }
 
+/** Directions to a place in the device's maps, or the link itself if the location is one. */
+export function mapsUrl(location: string, at?: { lat: number; lng: number }) {
+  const s = at ? `${at.lat},${at.lng}` : location.trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  const to = encodeURIComponent(s);
+  return isIOS() || /Mac/i.test(navigator.platform)
+    ? `https://maps.apple.com/?daddr=${to}`
+    : `https://www.google.com/maps/dir/?api=1&destination=${to}`;
+}
+
 /** Open a link in the system browser (Tauri) or a new tab (web). */
 export async function openUrl(url: string) {
   if (isTauri()) {

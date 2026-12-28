@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
-import { adoptWeek, emptyState, plan, plusDays, unlinked, type Regen, type RepeatRule, type Series, type SeriesState } from "./series";
+import { adoptWeek, emptyState, extras, plan, plusDays, unlinked, type Regen, type RepeatRule, type Series, type SeriesState } from "./series";
 import { silently } from "./undo";
 import { addDays, dateKey, newId, startOfWeek, type DayUpdates } from "./store";
 
@@ -73,7 +73,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     const st = current();
     const s: Series = {
       id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule: endsAfter(rule, key),
-      ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}), ...(b.taskIds?.length ? { taskIds: b.taskIds } : {}),
+      ...extras(b),
     };
     putBlock(key, { ...unlinked(b), series: s.id });
     run([], { ...st, list: [...st.list, s], filled: { ...st.filled, [s.id]: key } });
@@ -93,7 +93,7 @@ export function useSeries(setDays: (u: DayUpdates) => void, enabled: boolean, vi
     if (rule) {
       const s: Series = {
         id: newId(), title: b.title, color: b.color, start: b.start, end: b.end, from: key, rule: endsAfter(rule, key),
-        ...(b.notes ? { notes: b.notes } : {}), ...(b.url ? { url: b.url } : {}), ...(b.taskIds?.length ? { taskIds: b.taskIds } : {}),
+        ...extras(b),
       };
       list.push(s);
       filled[s.id] = key;

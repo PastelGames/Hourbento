@@ -30,6 +30,14 @@ npm run build   # static build in dist/
   pushed up (same Push/Shrink/Free rules, calendar events are still walls).
 - **Edit / delete**: tap a block. Each block can have notes and a link; the 🔗
   button on the block opens the link in your browser.
+- **Location and travel time**: in a block, add a 📍 location (**Directions** opens it in
+  your maps app; **Rename** calls it "Home") and how long it takes to get there and back. Travel shows as a striped
+  strip before and after the block, moves with it, and counts as busy time: blocks and
+  calendar events are kept clear of it when things get pushed. Reminders for that
+  block come before it's time to leave. On iPhone and iPad, typing a location searches
+  Apple Maps, and **Estimate** fills in the travel time by car, on foot or by transit, from
+  where you are or a place you've used. Trips in the next few hours are estimated again
+  when you open the app.
 - **Calendars** (📅 in the top bar): add a calendar's ICS link and its events show
   up read-only (light tint with a coloured edge). Tap one for details. Feeds refresh every
   15 minutes and the last copy is kept for offline use. In Push and Shrink modes,
@@ -73,9 +81,12 @@ npm run build   # static build in dist/
   one. **Esc**, *Done* or a click on empty time ends it.
 - **Modes** (top right):
   - **Push**: blocks in the way slide along, cascading. Ones pushed past midnight move to
-    the start of the next day (whole, never split) and push that day's blocks along.
+    the start of the next day, or the end of the previous one when pushed up (whole, never
+    split), and push that day's blocks along.
   - **Shrink**: blocks in the way get shorter, then slide once they hit 15 min.
-  - **Free**: overlaps allowed.
+  - **Free**: overlaps allowed, and a block can run past midnight: half today, half tomorrow.
+    (You can also type an end time that's before the start. In any mode, what's left of it
+    after midnight counts as taken on the next day.)
   - While dragging on desktop: hold **Shift** for shrink, **Alt** for free. **Esc** cancels.
 
 Data is saved on the device (localStorage) and works fully offline. Signing in
@@ -91,12 +102,19 @@ either way.
 Tap 🔕 in the bar to turn reminders on for this device (each device has its own
 settings, so your phone can remind you and your PC can stay quiet). Choose when:
 
-- **Time blocks**: when they start, or 5–60 minutes before. A block that carries on
+- **Time blocks**: when they start, or 5–60 minutes before. With travel time, that counts from when to leave. A block that carries on
   straight from one with the same name doesn't remind again.
 - **Tasks with a due time**: at the due time or before. One you haven't ticked off
   reminds you again at that time every day until you do.
 - **Calendar events**: off at first, since calendar apps usually remind you already.
 - **Morning list**: what's due today (and overdue) at 6–10am.
+- **Tasks with a place** (iPhone and iPad): when you arrive or leave, even with the app
+  closed, every time until the task is done. Edit a task to add a place. One with a due
+  date waits until the day before. Needs location access ("While Using" is enough, with
+  Precise Location on). The phone does the watching itself; only searches and travel
+  estimates go to Apple. iOS watches 20 places at most, so tasks at the same place share
+  one, and with more the nearest are used. Places added on another device work once the
+  app has been opened on the phone.
 
 *Coming up* shows the next few. *Send a test* shows what they look like.
 

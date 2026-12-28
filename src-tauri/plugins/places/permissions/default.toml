@@ -1,0 +1,3 @@
+[default]
+description = "Search for places, estimate travel time, and set arrive and leave alerts"
+permissions = ["allow-status", "allow-allow", "allow-here", "allow-search", "allow-eta", "allow-watch"]

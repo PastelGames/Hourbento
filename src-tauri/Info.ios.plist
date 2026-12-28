@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Hourbento reminds you when you arrive at or leave a place you put on a task, and estimates travel time for your blocks.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Hourbento reads your open reminders when you import them as tasks. It doesn't change them.</string>
 	<key>NSRemindersUsageDescription</key>

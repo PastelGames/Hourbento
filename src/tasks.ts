@@ -6,6 +6,7 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import * as db from "./db";
 import type { Block } from "./engine";
+import type { TaskPlace } from "./places";
 import { addDays, dateKey, fmtTime, newId } from "./store";
 
 export type Task = {
@@ -24,6 +25,8 @@ export type Task = {
   /** Description. */
   notes?: string;
   url?: string;
+  /** Remind when arriving at or leaving a place. */
+  place?: TaskPlace;
   /** Repeating task: ticking it off makes the next one (see nextDue). */
   repeat?: Repeat;
   /** A checklist inside the task. */
@@ -431,14 +434,14 @@ const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCas
 
 /**
  * Tasks matching a search: every word must appear somewhere in the title,
- * description, tags, subtasks or link ("milk #shop" finds "Buy oat milk" tagged
+ * description, tags, subtasks, place or link ("milk #shop" finds "Buy oat milk" tagged
  * #shop). Empty search: none.
  */
 export function searchTasks(tasks: Task[], query: string): Task[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   return tasks.filter((t) => {
-    const hay = fold([t.title, t.notes ?? "", t.url ?? "", ...t.tags.map((g) => "#" + g), ...(t.subtasks ?? []).map((x) => x.title)].join("\n"));
+    const hay = fold([t.title, t.notes ?? "", t.url ?? "", t.place?.name ?? "", ...t.tags.map((g) => "#" + g), ...(t.subtasks ?? []).map((x) => x.title)].join("\n"));
     return words.every((w) => hay.includes(w));
   });
 }
