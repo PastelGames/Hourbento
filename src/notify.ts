@@ -11,7 +11,9 @@ import * as db from "./db";
 import type { Block } from "./engine";
 import { isIOS, isTauri } from "./platform";
 import { DEFAULT_PREFS, due, fit, iosScheduleDate, numericId, upcoming, type Reminder, type ReminderPrefs, type TimedEvent } from "./reminders";
-import type { Task } from "./tasks";
+import type { Task, TaskApi } from "./tasks";
+import { hasPlaces, isLocated, locationStatus, placeAlerts, refreshTrips, searchPlaces, watchPlaces } from "./places";
+import { silently } from "./undo";
 
 const PREFS_KEY = "planner:notify";
 const SHOWN_KEY = "planner:notified";
@@ -60,12 +62,12 @@ export async function show(r: Pick<Reminder, "id" | "title" | "body">) {
 }
 
 /** Phones: replace what we handed the system before with this list. */
-async function schedule(list: Reminder[]) {
+async function schedule(list: Reminder[], places: number) {
   const n = await import("@tauri-apps/plugin-notification");
   const { invoke } = await import("@tauri-apps/api/core");
   const before: number[] = JSON.parse(localStorage.getItem(SCHEDULED_KEY) ?? "[]");
-  // iOS keeps at most 64 pending; leave room
-  const next = fit(list.filter((r) => r.at > Date.now()), 60);
+  // iOS keeps at most 64 pending, arrive and leave alerts (20 at most) included; leave room
+  const next = fit(list.filter((r) => r.at > Date.now()), 60 - Math.min(20, places));
   const ids = next.map((r) => numericId(r.id));
   // the same id replaces itself, so only take back the ones that are gone
   const gone = before.filter((id) => !ids.includes(id));
@@ -150,13 +152,13 @@ export function useReminders(prefs: ReminderPrefs, tasks: Task[], events: TimedE
   }, [prefs.on, list]);
 
   // phones: hand the system the next week, again whenever something changes
-  const { on, blocks, tasks: tLead, events: eLead, summary } = prefs;
+  const { on, blocks, tasks: tLead, events: eLead, summary, places } = prefs;
   useEffect(() => {
     if (!isMobileApp()) return;
     let pendingRun = 0;
     const run = () => {
       window.clearTimeout(pendingRun);
-      pendingRun = window.setTimeout(() => void schedule(on ? list() : []).catch((e) => console.error("Scheduling reminders failed", e)), 800);
+      pendingRun = window.setTimeout(() => void schedule(on ? list() : [], on && places && hasPlaces() ? placeAlerts(input.current.tasks).length : 0).catch((e) => console.error("Scheduling reminders failed", e)), 800);
     };
     run();
     const unsub = db.subscribe(run);
@@ -164,7 +166,66 @@ export function useReminders(prefs: ReminderPrefs, tasks: Task[], events: TimedE
     document.addEventListener("visibilitychange", wake);
     const timer = window.setInterval(run, 30 * 60_000);
     return () => { unsub(); document.removeEventListener("visibilitychange", wake); window.clearInterval(timer); window.clearTimeout(pendingRun); };
-  }, [on, blocks, tLead, eLead, summary, list, tasks, events]);
+  }, [on, blocks, tLead, eLead, summary, places, list, tasks, events]);
 
   return list;
+}
+
+/** Whether this device sends place alerts, for the task editor's hint. */
+export const placeAlertsOn = () => { const p = loadPrefs(); return p.on && p.places; };
+
+/** iPhone and iPad: keep the system's arrive and leave alerts matching the open tasks. */
+export function usePlaceAlerts(on: boolean, tasks: Task[], updateMany: TaskApi["updateMany"]) {
+  const latest = useRef(tasks);
+  latest.current = tasks;
+  const tried = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!hasPlaces()) return;
+    let timer = 0;
+    const sync = async () => {
+      await watchPlaces(on ? placeAlerts(latest.current) : []);
+      if (!on || (await locationStatus()).location !== "granted") return;
+      // places typed on another device: look them up here, nearest match first
+      for (const t of latest.current) {
+        const p = t.place;
+        if (t.done || !p || isLocated(p) || !p.name.trim() || /^https?:/i.test(p.name) || tried.current.has(p.name)) continue;
+        tried.current.add(p.name);
+        const [hit] = await searchPlaces(p.name);
+        if (!hit) continue;
+        silently(() => updateMany([t.id], (x) =>
+          x.place && !isLocated(x.place) && x.place.name === p.name
+            ? { ...x, place: { ...x.place, address: hit.address ?? hit.name, lat: hit.lat, lng: hit.lng } } : null));
+      }
+    };
+    const run = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void sync().catch((e) => console.error("Setting place alerts failed", e)), 800);
+    };
+    run();
+    const wake = () => document.visibilityState === "visible" && run();
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("location-allowed", run);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("location-allowed", run);
+    };
+  }, [on, tasks, updateMany]);
+}
+
+/** iPhone and iPad: estimate the next few hours' trips again when the app is opened. */
+export function useTripRefresh() {
+  useEffect(() => {
+    if (!hasPlaces()) return;
+    let last = 0;
+    const run = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 10 * 60_000) return;
+      last = Date.now();
+      void refreshTrips().catch((e) => console.error("Updating travel times failed", e));
+    };
+    run();
+    document.addEventListener("visibilitychange", run);
+    return () => document.removeEventListener("visibilitychange", run);
+  }, []);
 }

@@ -16,9 +16,11 @@ export type ReminderPrefs = {
   events: Lead;
   /** Morning list of what's due today, at this minute of the day; null = off. */
   summary: number | null;
+  /** Tasks with a place, when arriving or leaving (iPhone and iPad). */
+  places: boolean;
 };
 
-export const DEFAULT_PREFS: ReminderPrefs = { on: false, blocks: 5, tasks: 0, events: null, summary: 9 * 60 };
+export const DEFAULT_PREFS: ReminderPrefs = { on: false, blocks: 5, tasks: 0, events: null, summary: 9 * 60, places: true };
 
 export type Reminder = {
   /** Stable: the same block at the same time is the same reminder, so it fires once. */
@@ -33,6 +35,8 @@ export type Reminder = {
 export type TimedEvent = { id: string; title: string; start: Date; allDay: boolean };
 
 const ahead = (lead: number) => (lead === 0 ? "Starting now" : `In ${lead} min`);
+/** Before a block you travel to, what counts is when to leave. */
+const aheadOfLeaving = (lead: number) => (lead === 0 ? "Time to leave" : `Leave in ${lead} min`);
 const at = (day: Date, min: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, min).getTime();
 
 /** Reminders for `days` days starting today, sorted, including ones that just passed. */
@@ -59,13 +63,14 @@ export function upcoming(
       blocks.forEach((b, j) => {
         // a block that carries straight on from one with the same name isn't a new start
         const prev = blocks[j - 1];
-        if (prev && prev.end === b.start && prev.title.trim() && prev.title.trim() === b.title.trim()) return;
+        const travel = b.travel ?? 0;
+        if (!travel && prev && prev.end === b.start && prev.title.trim() && prev.title.trim() === b.title.trim()) return;
         const left = blockTasks(b, byId, key, now).filter((t) => !t.done).length;
         out.push({
-          id: `b:${key}:${b.id}:${b.start}:${lead}`,
-          at: at(day, b.start - lead),
+          id: `b:${key}:${b.id}:${b.start}:${lead}${travel ? `:${travel}` : ""}`,
+          at: at(day, b.start - travel - lead),
           title: b.title.trim() || "Untitled block",
-          body: `${ahead(lead)} · ${fmtTime(b.start)} – ${fmtTime(b.end)}${left ? ` · ${left} ${left === 1 ? "task" : "tasks"}` : ""}`,
+          body: `${travel ? aheadOfLeaving(lead) : ahead(lead)} · ${fmtTime(b.start)} – ${fmtTime(b.end)}${b.location ? ` · ${b.location}` : ""}${left ? ` · ${left} ${left === 1 ? "task" : "tasks"}` : ""}`,
         });
       });
     }

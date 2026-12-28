@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Block, Mode } from "./engine";
+import { tails, type Block, type Mode } from "./engine";
 import { Editor } from "./Editor";
 import { addDays, dateKey, newId, startOfWeek, useBlockStore, useMode, usePanes, useShowDue, useView, useWide, type Panes } from "./store";
 import { insertInto, Timeline, type Day, type DayEvent } from "./Timeline";
@@ -18,15 +18,15 @@ import { blockTasks, rootId, TagColorContext, useTagPrefs, useTasks } from "./ta
 import { TasksView } from "./TasksView";
 import { useSavedFilters } from "./filters";
 import { unlinked } from "./series";
-import { isMobileApp, PHONE_DAYS, useReminderPrefs, useReminders } from "./notify";
+import { isMobileApp, PHONE_DAYS, usePlaceAlerts, useReminderPrefs, useReminders, useTripRefresh } from "./notify";
 import { Reminders } from "./ReminderSheet";
 import { usePomodoro } from "./usePomodoro";
 import { PomodoroSheet } from "./PomodoroSheet";
 import { clock } from "./pomodoro";
 import { NEXT, THEME_ICON, THEME_LABEL, useTheme } from "./theme";
 
-/** How many days past the ones on screen pushed blocks can run into. */
-const LATER_DAYS = 7;
+/** How many days either side of the ones on screen pushed blocks can run into. */
+const SPILL_DAYS = 7;
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "push", label: "Push", hint: "Neighbours slide out of the way" },
@@ -46,19 +46,20 @@ export default function App() {
   const count = week ? 7 : 1;
 
   const cals = useCalendars();
-  const events = useRangeEvents(cals.sources, cals.feeds, first, count + LATER_DAYS);
+  const events = useRangeEvents(cals.sources, cals.feeds, addDays(first, -SPILL_DAYS), count + 2 * SPILL_DAYS);
   const span: Day[] = useMemo(
     () =>
-      Array.from({ length: count + LATER_DAYS }, (_, i) => {
-        const d = addDays(first, i);
+      Array.from({ length: count + 2 * SPILL_DAYS }, (_, i) => {
+        const d = addDays(first, i - SPILL_DAYS);
         const key = dateKey(d);
         return { date: d, key, blocks: store.get(key), events: events[i] };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dateKey(first), count, store.get, events],
   );
-  const days = useMemo(() => span.slice(0, count), [span, count]);
-  const later = useMemo(() => span.slice(count), [span, count]);
+  const earlier = useMemo(() => span.slice(0, SPILL_DAYS), [span]);
+  const days = useMemo(() => span.slice(SPILL_DAYS, SPILL_DAYS + count), [span, count]);
+  const later = useMemo(() => span.slice(SPILL_DAYS + count), [span, count]);
 
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
   const openBlock = open && store.get(open.key).find((b) => b.id === open.id);
@@ -78,7 +79,7 @@ export default function App() {
   const [syncedOnce, setSyncedOnce] = useState(false);
   useEffect(() => { if (account.status.state === "synced") setSyncedOnce(true); }, [account.status.state]);
   const canFill = account.ready && (!account.email || syncedOnce);
-  const series = useSeries(store.setDays, canFill, dateKey(addDays(first, count + LATER_DAYS - 1)));
+  const series = useSeries(store.setDays, canFill, dateKey(addDays(first, count + SPILL_DAYS - 1)));
   const [showAccount, setShowAccount] = useState(false);
   const closeAccount = useCallback(() => setShowAccount(false), []);
 
@@ -117,7 +118,8 @@ export default function App() {
     : pt.phase === "ended" ? { icon: "🍅", text: "Done", cls: "ended" } : null;
   // what's planned right now: the timer suggests it as the label
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-  const nowBlock = store.get(todayKey).find((b) => b.start <= nowMin && b.end > nowMin && b.title.trim());
+  const nowBlock = [...store.get(todayKey), ...tails(store.get(dateKey(addDays(new Date(), -1))))]
+    .find((b) => b.start <= nowMin && b.end > nowMin && b.title.trim());
   const [remindPrefs, setRemindPrefs] = useReminderPrefs();
   const [showRemind, setShowRemind] = useState(false);
   const closeRemind = useCallback(() => setShowRemind(false), []);
@@ -125,6 +127,8 @@ export default function App() {
   const flatSoon = useMemo(() => soonEvents.flat(), [soonEvents]);
   const taskList = useMemo(() => Object.values(tasks.tasks), [tasks.tasks]);
   const upcomingReminders = useReminders(remindPrefs, taskList, flatSoon);
+  usePlaceAlerts(remindPrefs.on && remindPrefs.places, taskList, tasks.updateMany);
+  useTripRefresh();
 
   /** How the open block repeats, for the editor. */
   const repeatInfo = (sid: string | undefined, key: string): RepeatInfo => {
@@ -155,13 +159,14 @@ export default function App() {
   const duplicate = (b: Block) => {
     if (!open) return;
     const len = b.end - b.start;
-    // after it if it fits before midnight, otherwise just before it
-    const start = b.end + len <= 24 * 60 ? b.end : Math.max(0, b.start - len);
+    // after it if it fits before midnight, otherwise just before it, with room to travel between them
+    const gap = (b.travel ?? 0) + (b.travelBack ?? 0);
+    const start = b.end + gap + len <= 24 * 60 ? b.end + gap : Math.max(0, b.start - gap - len);
     const copy: Block = { ...unlinked(onItsOwn(b, open.key)), id: newId(), start, end: start + len };
     const i = span.findIndex((d) => d.key === open.key);
     if (i < 0) return;
-    const saved = { ...span[i], blocks: span[i].blocks.map((x) => (x.id === b.id ? b : x)) };
-    store.setDays(insertInto([saved, ...span.slice(i + 1)], copy, "push"));
+    const saved = span.map((d, j) => (j === i ? { ...d, blocks: d.blocks.map((x) => (x.id === b.id ? b : x)) } : d));
+    store.setDays(insertInto(saved, i, copy, "push"));
     setOpen({ key: open.key, id: copy.id });
   };
 
@@ -262,7 +267,7 @@ export default function App() {
 
       <div className="panes">
       {showPlan && <main className="card" style={taskVars(palettes.taskColor, palettes.active)}>
-        <Timeline days={days} later={later} mode={mode} week={week}
+        <Timeline days={days} earlier={earlier} later={later} mode={mode} week={week}
           onChange={store.setDays} selected={selected} onSelect={setSelected}
           onOpen={(key, id) => setOpen({ key, id })}
           onOpenEvent={setOpenEvent}

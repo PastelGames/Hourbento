@@ -27,6 +27,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-http = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-apple-reminders = { path = "plugins/apple-reminders" }
+tauri-plugin-places = { path = "plugins/places" }
 
 # 2.8.1 with one fix: opening the app from a notification crashed it on iOS
 # (see plugins/notification/ios/Sources/NotificationHandler.swift).

@@ -37,6 +37,11 @@ export type Series = {
   color: string;
   notes?: string;
   url?: string;
+  location?: string;
+  place?: Block["place"];
+  travel?: number;
+  travelBack?: number;
+  trip?: Block["trip"];
   /** Tasks on every occurrence (each task's first id, see blockEntries). */
   taskIds?: string[];
   start: number;
@@ -47,6 +52,18 @@ export type Series = {
   until?: string;
   rule: RepeatRule;
 };
+
+/** What a block and its series share besides title, colour and times; leaves out what's empty. */
+export const extras = (x: Block | Series): Pick<Series, "notes" | "url" | "location" | "place" | "travel" | "travelBack" | "trip" | "taskIds"> => ({
+  ...(x.notes ? { notes: x.notes } : {}),
+  ...(x.url ? { url: x.url } : {}),
+  ...(x.location ? { location: x.location } : {}),
+  ...(x.place ? { place: x.place } : {}),
+  ...(x.trip ? { trip: x.trip } : {}),
+  ...(x.travel ? { travel: x.travel } : {}),
+  ...(x.travelBack ? { travelBack: x.travelBack } : {}),
+  ...(x.taskIds?.length ? { taskIds: x.taskIds } : {}),
+});
 
 export type SeriesState = {
   /** Series made from blocks ("repeat this"). */
@@ -237,7 +254,7 @@ export function plan(
         ? blocks.map((b) => (b === twin ? { ...b, series: s.id } : b))
         : [...blocks, {
             id: occurrenceId(s.id, k), title: s.title, color: s.color, start: s.start, end: s.end, series: s.id,
-            ...(s.notes ? { notes: s.notes } : {}), ...(s.url ? { url: s.url } : {}), ...(s.taskIds?.length ? { taskIds: s.taskIds } : {}),
+            ...extras(s),
           }];
     }
     st.filled[s.id] = end;
@@ -252,7 +269,10 @@ export function plan(
 /** Fields that make an occurrence "changed by hand" when they differ from before. */
 export function changedByHand(prev: Block, next: Block): boolean {
   return prev.start !== next.start || prev.end !== next.end || prev.title !== next.title || prev.color !== next.color
-    || (prev.notes ?? "") !== (next.notes ?? "") || (prev.url ?? "") !== (next.url ?? "");
+    || (prev.notes ?? "") !== (next.notes ?? "") || (prev.url ?? "") !== (next.url ?? "")
+    || (prev.location ?? "") !== (next.location ?? "")
+    || prev.place?.lat !== next.place?.lat || prev.place?.lng !== next.place?.lng
+    || (prev.travel ?? 0) !== (next.travel ?? 0) || (prev.travelBack ?? 0) !== (next.travelBack ?? 0);
 }
 
 /**

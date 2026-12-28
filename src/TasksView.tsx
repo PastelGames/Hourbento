@@ -16,6 +16,9 @@ import { usePalette } from "./palette";
 import { canImportReminders, listTag } from "./appleReminders";
 import { ImportRemindersSheet } from "./ImportRemindersSheet";
 import { normalizeUrl, openUrl } from "./platform";
+import { PlacePicker } from "./PlacePicker";
+import { WITHIN, type TaskPlace } from "./places";
+import { PlaceHint } from "./PlaceHint";
 import { flip, SubChip, SubList } from "./SubList";
 import { Check, TagChip, TaskRow } from "./TaskRow";
 
@@ -701,7 +704,7 @@ const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${
 const fromTime = (s: string) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 
 type Draft = {
-  text: string; due: string; time: string; priority?: Priority; notes: string; url: string;
+  text: string; due: string; time: string; priority?: Priority; notes: string; url: string; place?: TaskPlace;
   repeat?: Repeat; custom: boolean; subs: SubEditing;
 };
 
@@ -813,7 +816,7 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
   const form = useRef<HTMLFormElement>(null);
 
   const startEdit = () => setEdit({
-    text: taskText(task), due: task.due ?? "", time: task.dueTime !== undefined ? toTime(task.dueTime) : "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "",
+    text: taskText(task), due: task.due ?? "", time: task.dueTime !== undefined ? toTime(task.dueTime) : "", priority: task.priority, notes: task.notes ?? "", url: task.url ?? "", place: task.place,
     repeat: task.repeat, custom: !!task.repeat && !REPEATS.some((x) => x.key === repeatKey(task.repeat)),
     subs: { ...draftSubs(task.subtasks ?? []), adding: {} },
   });
@@ -828,7 +831,8 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
       const url = normalizeUrl(edit.url);
       // a repeat counts from the due date, so it needs one
       const due = edit.due || (edit.repeat ? dateKey(new Date()) : "");
-      for (const [k, v] of [["due", due], ["priority", p], ["notes", notes], ["url", url], ["repeat", edit.repeat]] as const) {
+      for (const [k, v] of [["due", due], ["priority", p], ["notes", notes], ["url", url], ["repeat", edit.repeat],
+        ["place", edit.place?.name.trim() ? { ...edit.place, name: edit.place.name.trim() } : undefined]] as const) {
         if (v) (next as Record<string, unknown>)[k] = v; else delete (next as Record<string, unknown>)[k];
       }
       if (due && edit.time) next.dueTime = fromTime(edit.time); else delete next.dueTime;
@@ -876,6 +880,25 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
             <button type="button" className="btn ghost small" onClick={() => openUrl(normalizeUrl(edit.url))}>Open</button>
           )}
         </div>
+        <PlacePicker value={edit.place} placeholder="Remind me at a place"
+          onChange={(p) => setEdit((e) => e && { ...e, place: p && { ...p, on: e.place?.on ?? "arrive", ...(e.place?.within ? { within: e.place.within } : {}) } })} />
+        {edit.place && (
+          <div className="task-edit-row">
+            <div className="prio-seg" role="radiogroup" aria-label="Remind when">
+              {([["arrive", "When I arrive"], ["leave", "When I leave"]] as const).map(([on, label]) => (
+                <button key={on} type="button" role="radio" aria-checked={edit.place!.on === on} className={edit.place!.on === on ? "on" : ""}
+                  onClick={() => setEdit({ ...edit, place: { ...edit.place!, on } })}>{label}</button>
+              ))}
+            </div>
+            <label className="due-field">
+              <select className="repeat-select" aria-label="How near" value={edit.place.within ?? WITHIN}
+                onChange={(e) => setEdit({ ...edit, place: { ...edit.place!, within: Number(e.target.value) } })}>
+                {[[100, "within 100 m"], [150, "within 150 m"], [300, "within 300 m"], [1000, "within 1 km"], [5000, "within 5 km"]].map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
+        {edit.place && <PlaceHint place={edit.place} />}
         <SubEdit value={edit.subs} onChange={(subs) => setEdit({ ...edit, subs })} closed={closed} />
         <div className="task-edit-row">
           <label className="due-field">
@@ -984,6 +1007,9 @@ function Row({ task, api, where, showDue = true, draggable, sel, reveal }: {
   if (task.url) meta.push(
     <button key="url" type="button" className="task-link" title={task.url} aria-label={`Open link for ${task.title}`}
       onClick={() => openUrl(task.url!)}>🔗 {linkHost(task.url)}</button>,
+  );
+  if (task.place) meta.push(
+    <span key="place" className="repeat-chip" title={task.place.address}>📍 {task.place.on === "arrive" ? "Arriving at" : "Leaving"} {task.place.name}</span>,
   );
   const subs = task.subtasks ?? [];
   if (subs.length) meta.unshift(<SubChip key="subs" task={task} open={open} onClick={() => setOpen(!open)} />);

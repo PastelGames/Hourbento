@@ -26,6 +26,13 @@ describe("upcoming reminders", () => {
     ]);
   });
 
+  it("counts from when to leave if there's travel time", () => {
+    const gym = { ...blk("gym", 600, 660, "Gym"), travel: 20, location: "12 Main St" };
+    const at = (blocks: number) => upcoming({ ...on, blocks }, now, days({ "2026-12-21": [blk("x", 540, 600, "Gym"), gym] }), [], [])[1];
+    expect([hm(at(5).at), at(5).body]).toEqual(["21 9:35", "Leave in 5 min · 10:00am – 11:00am · 12 Main St"]);
+    expect([hm(at(0).at), at(0).body]).toEqual(["21 9:40", "Time to leave · 10:00am – 11:00am · 12 Main St"]);
+  });
+
   it("skips a block that carries straight on from one with the same name", () => {
     const r = upcoming(on, now, days({ "2026-12-21": [blk("a", 600, 660, "Work"), blk("b", 660, 720, "Work"), blk("c", 720, 780, "Lunch")] }), [], []);
     expect(r.map((x) => x.title)).toEqual(["Work", "Lunch"]);

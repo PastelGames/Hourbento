@@ -13,6 +13,10 @@ export const fmtTime = (min: number) => {
   return `${h12}:${String(m).padStart(2, "0")}${h < 12 ? "am" : "pm"}`;
 };
 
+/** A length of time: "45 min", "1 h", "1 h 30". */
+export const fmtSpan = (min: number) =>
+  min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60}` : ""}`;
+
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
 const load = (key: string): Block[] => {

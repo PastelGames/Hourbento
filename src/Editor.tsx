@@ -6,6 +6,10 @@ import { normalizeUrl, openUrl } from "./platform";
 import { ColorPicker } from "./ColorPicker";
 import { BlockTasks } from "./BlockTasks";
 import type { TaskApi } from "./tasks";
+import { fmtSpan, fmtTime } from "./store";
+import { hasPlaces, isLocated } from "./places";
+import { PlacePicker } from "./PlacePicker";
+import { TravelEstimate } from "./TravelEstimate";
 
 /** How a block repeats: not at all, or as part of a series. */
 export type RepeatInfo =
@@ -32,11 +36,35 @@ type Props = {
   onClose: () => void;
 };
 
+const DAY = 24 * 60;
 const toInput = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const fromInput = (s: string) => {
   const [h, m] = s.split(":").map(Number);
   return h * 60 + m;
 };
+
+/** When it ends. A time before the start is the next day, unless that makes it very long. */
+const endOf = ({ start, end }: Block) => {
+  const e = end % DAY;
+  if (e > start) return e;
+  if (e === 0 || end > DAY || e + DAY - start <= 12 * 60) return e + DAY;
+  return Math.min(DAY, start + 15);
+};
+
+const TRAVEL = [5, 10, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 180];
+
+function TravelSelect({ label, hint, value = 0, onChange }: { label: string; hint: string; value?: number; onChange: (m?: number) => void }) {
+  const options = TRAVEL.includes(value) || !value ? TRAVEL : [...TRAVEL, value].sort((a, b) => a - b);
+  return (
+    <label>
+      <span>{label}{value ? ` · ${hint}` : ""}</span>
+      <select className="field" aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value) || undefined)}>
+        <option value={0}>None</option>
+        {options.map((m) => <option key={m} value={m}>{fmtSpan(m)}</option>)}
+      </select>
+    </label>
+  );
+}
 
 export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDuplicate, onOpenTask, onClose, pomo }: Props) {
   const [draft, setDraft] = useState(block);
@@ -53,18 +81,19 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
   const title = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    title.current?.focus();
+    title.current?.focus({ preventScroll: true }); // iOS would scroll past it to the end of the sheet
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
 
   const clean = (): Block => {
-    let end = draft.end === 0 ? 24 * 60 : draft.end; // 12:00am end means midnight
-    if (end <= draft.start) end = Math.min(24 * 60, draft.start + 15);
+    const end = endOf(draft); // 12:00am end means midnight
     const notes = draft.notes?.trim() || undefined;
     const url = normalizeUrl(draft.url ?? "") || undefined;
-    return { ...draft, end, notes, url };
+    const location = draft.location?.trim() || undefined;
+    const place = draft.place && { ...draft.place, name: location ?? draft.place.address ?? "Place" };
+    return { ...draft, end, notes, url, location: place?.name ?? location, place };
   };
   const save = () => {
     const b = clean();
@@ -87,11 +116,23 @@ export function Editor({ block, tasks, dayKey, repeat, onSave, onDelete, onDupli
               onChange={(e) => e.target.value && setDraft({ ...draft, start: fromInput(e.target.value) })} />
           </label>
           <label>
-            <span>End</span>
+            <span>End{endOf(draft) > DAY ? " · next day" : ""}</span>
             <input type="time" step={300} value={toInput(draft.end)}
               onChange={(e) => e.target.value && setDraft({ ...draft, end: fromInput(e.target.value) })} />
           </label>
         </div>
+        <PlacePicker value={draft.place ?? (draft.location ? { name: draft.location } : undefined)}
+          onChange={(p) => setDraft((d) => ({ ...d, location: p?.name, place: isLocated(p) ? p : undefined, trip: isLocated(p) ? d.trip : undefined }))} />
+        <div className="row travel-row">
+          <TravelSelect label="Travel there" hint={`leave ${fmtTime((draft.start - (draft.travel ?? 0) + DAY) % DAY)}`}
+            value={draft.travel} onChange={(travel) => setDraft({ ...draft, travel, trip: undefined })} />
+          <TravelSelect label="Travel back" hint={`back ${fmtTime(((draft.end || DAY) + (draft.travelBack ?? 0)) % DAY)}`}
+            value={draft.travelBack} onChange={(travelBack) => setDraft({ ...draft, travelBack, trip: undefined })} />
+        </div>
+        {hasPlaces() && draft.place && dayKey && (
+          <TravelEstimate place={draft.place} trip={draft.trip} day={dayKey} start={draft.start} end={endOf(draft)}
+            onChange={(t) => setDraft((d) => ({ ...d, ...t }))} />
+        )}
         <BlockTasks api={tasks} taskIds={draft.taskIds ?? []} day={dayKey} series={draft.series}
           repeats={rule && (!occurrence || effScope === "later") ? "later" : occurrence && tasksChanged ? "one" : undefined}
           onOpenTask={onOpenTask && ((id) => { save(); onOpenTask(id); })}

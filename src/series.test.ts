@@ -135,3 +135,13 @@ describe("filling days", () => {
     expect(relinked["2026-12-21"][0].edited).toBeUndefined();
   });
 });
+
+describe("location and travel", () => {
+  it("are on every occurrence, and changing them counts as an edit", () => {
+    const st = { list: [s({ freq: "day", every: 1 }, "2026-12-21", { location: "Gym", travel: 20, travelBack: 15 })], filled: {} };
+    const { updates } = plan(st, store({}), "2026-12-21", "2026-12-22");
+    expect(updates["2026-12-22"][0]).toMatchObject({ location: "Gym", travel: 20, travelBack: 15 });
+    const next = markEdited({ "2026-12-22": [{ ...updates["2026-12-22"][0], travel: 30 }] }, store(updates));
+    expect(next["2026-12-22"][0].edited).toBe(true);
+  });
+});

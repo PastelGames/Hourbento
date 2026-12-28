@@ -3,6 +3,8 @@ import { askPermission, isMobileApp, markPastShown, permission, PHONE_DAYS, show
 import { isTauri } from "./platform";
 import type { Lead, Reminder, ReminderPrefs } from "./reminders";
 import { fmtTime } from "./store";
+import { hasPlaces } from "./places";
+import { LocationAccess } from "./PlaceHint";
 
 type Props = {
   prefs: ReminderPrefs;
@@ -97,6 +99,17 @@ export function Reminders({ prefs, onChange, upcoming, onClose }: Props) {
           <LeadSelect label="Tasks with a due time" value={prefs.tasks} options={DUE_LEADS} onChange={set("tasks")} />
           <LeadSelect label="Calendar events" value={prefs.events} options={LEADS} onChange={set("events")} />
           <LeadSelect label="Morning list of today's tasks" value={prefs.summary} options={SUMMARY} onChange={set("summary")} />
+          {hasPlaces() && (
+            <label className="remind-row">
+              <span>Tasks with a place</span>
+              <select className="field" value={prefs.places ? "on" : "off"} onChange={(e) => onChange({ ...prefs, places: e.target.value === "on" })}>
+                <option value="on">When I arrive or leave</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+          )}
+          {prefs.on && prefs.places && <LocationAccess />}
+          <p className="hint">Blocks with travel time remind you before it's time to leave.</p>
           <p className="hint">Calendar apps usually remind you about events already, so that one starts off.</p>
         </fieldset>
 

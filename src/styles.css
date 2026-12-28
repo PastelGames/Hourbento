@@ -233,7 +233,42 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (hover: none) { .block.mini .handle { display: none; } }
 @media (hover: hover) { .block.mini .handle { height: 5px; } }
 .scroll .block.mini .block-title, .scroll .block.mini .block-time { font-size: 10px; line-height: 1; }
+/* runs past midnight: square where it's cut */
+.block.goes-on { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.block.from-before { border-top-left-radius: 0; border-top-right-radius: 0; margin-top: 0; }
 .scroll.zooming .block { transition: none; }
+
+/* getting there and back: a light hatched strip above or below its block */
+.travel {
+  position: absolute; margin-top: 1px; padding: 0 8px; overflow: hidden; cursor: grab;
+  touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none;
+  display: flex; align-items: center; border-radius: var(--block-radius); color: var(--c-fg);
+  border: 1px dashed var(--c-solid);
+  background: repeating-linear-gradient(-45deg, var(--c-bg) 0 6px, var(--surface) 6px 10px);
+  transition: top 0.12s ease, height 0.12s ease;
+}
+.travel span { font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 4px; border-radius: 4px; background: var(--surface); }
+.travel.thin span { display: none; }
+.week .travel { padding: 0 3px; }
+.scroll.zooming .travel { transition: none; }
+/* a place: the picked one, and suggestions */
+.place-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.place-pick .link-row { min-height: 40px; }
+.place-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; line-height: 1.3; text-align: left; }
+.place-name strong { font-weight: 600; }
+.place-name strong, .place-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-name small { font-size: 12px; color: var(--muted); }
+.place-pick .link-row .btn { flex: none; padding: 0 8px; }
+.place-pick .place-x { opacity: 1; }
+.place-list { background: var(--surface-2); }
+.place-list .task-suggest-item { flex-wrap: nowrap; }
+.travel-est { display: flex; flex-direction: column; gap: 6px; }
+.travel-est-row { display: flex; gap: 8px; align-items: center; }
+.travel-est-row select.field { height: 38px; padding-block: 0; min-width: 0; }
+.travel-est-row select.field:first-child { flex: none; width: auto; }
+.travel-est .btn { flex: none; }
+.travel-row label { min-width: 0; }
+.travel-row select.field { height: 38px; padding-block: 0; }
 
 .block-notes {
   font-size: 12px; opacity: 0.85; margin-top: 3px; line-height: 1.35;
@@ -278,7 +313,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Elements get --c-solid / --c-ink inline (from the palette, see palette.ts).
    The light tint and tinted text for calendar events are mixed from it, so
    any custom colour works in light and dark mode. */
-.block, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip, .tag-chip {
+.block, .travel, .event, .allday-chip, .swatch, .cal-item, .cal-dot, .sheet, .pal-chip, .tag-chip {
   --c-bar: var(--c-solid, #888);
   --c-bg: color-mix(in srgb, var(--c-solid, #888) 18%, var(--surface));
   --c-fg: color-mix(in srgb, var(--c-solid, #888) 60%, var(--text));
@@ -817,6 +852,7 @@ button.sub-head:hover { color: var(--text); }
   padding: 3px 10px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
   font-size: 12.5px; font-weight: 700; white-space: nowrap;
 }
+.pushed-out.up { bottom: auto; top: 6px; }
 .drop-ghost.on-block { z-index: 5; text-align: right; } /* above the block */
 .drop-ghost.on-block span { padding: 1px 6px; border-radius: 6px; background: var(--surface); }
 .drop-menu {
